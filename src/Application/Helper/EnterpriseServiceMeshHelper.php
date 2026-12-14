@@ -52,7 +52,7 @@ class EnterpriseServiceMeshHelper
 
         if ($appointmentService instanceof AppointmentService) {
             try {
-                $matrix = $appointmentService->getPractitionerAppointmentStatusMatrix($practitionerId);
+                $matrix = $appointmentService->countByStatusForPractitioner($practitionerId);
                 $report['appointment_matrix_calculated'] = is_array($matrix);
             } catch (\Throwable) {
             }

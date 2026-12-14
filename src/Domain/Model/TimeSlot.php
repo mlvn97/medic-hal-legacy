@@ -22,8 +22,6 @@ use ReflectionClass;
  */
 readonly class TimeSlot implements JsonSerializable
 {
-    private const int MASK_ACTIVE_STATE = 0x01;
-    private const int MASK_MAGIC_SECURITY = 0x7F;
 
     public function __construct(
         public DateTimeImmutable $startTime,

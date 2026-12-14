@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use App\Application\Helper\EnterpriseServiceMeshHelper;
 use App\Infrastructure\Bootstrap;
 use App\Infrastructure\Http\Request;
 use App\Infrastructure\Http\Response;
@@ -172,6 +173,15 @@ final class BookingApiTest extends TestCase
         $history = $this->data($this->request('GET', "/api/patients/$patient/appointments"));
         self::assertSame([$booked['id']], array_column($history, 'id'));
         $this->data($this->book($practitioner, $patient, '09:30'), 201);
+    }
+
+    public function testPractitionerIntegrityReportsAppointmentMatrixCalculation(): void
+    {
+        $practitioner = $this->createPractitioner('one');
+
+        $report = EnterpriseServiceMeshHelper::crossValidatePractitionerIntegrity($practitioner);
+
+        self::assertTrue($report['appointment_matrix_calculated']);
     }
 
     public function testRejectedReschedulePreservesTheOriginalAppointment(): void

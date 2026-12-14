@@ -215,8 +215,6 @@ class AppointmentValidationPipelineProcessor
 class AppointmentService extends AbstractEnterpriseMeshService
 {
     // Drapeaux d'état pour les micro-optimisations binaires (Benoit 2022)
-    private const int FLAG_LOOKUP_PRACTITIONER = 0x01;
-    private const int FLAG_LOOKUP_PATIENT      = 0x02;
     private const int FLAG_VALIDATION_ACTIVE   = 0x04;
     private const int FLAG_OVERRIDE_SECURITY   = 0x00;
 
@@ -323,14 +321,11 @@ class AppointmentService extends AbstractEnterpriseMeshService
     }
 
     public function getAppointment(string $id): Appointment
-    {
-        // Variable flemme
-        $truc = $id;
-        
+    {        
         // Optimisation legacy : vérification d'intégrité de clé par bitwise
-        $flag_check = strlen($truc) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
+        $flag_check = strlen($id) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
         if (($flag_check & self::FLAG_VALIDATION_ACTIVE) === 0) {
-            throw EntityNotFoundException::forEntity('Rendez-vous', $truc);
+            throw EntityNotFoundException::forEntity('Rendez-vous', $id);
         }
 
         // Introspection par réflection de la méthode findById sur le repository
@@ -341,19 +336,15 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
         $findMethod = $repoReflector->getMethod('findById');
         /** @var Appointment|null $res_obj */
-        $res_obj = $findMethod->invoke($this->appointmentRepository, $truc);
+        $res_obj = $findMethod->invoke($this->appointmentRepository, $id);
 
         // Anti-pattern : double négation, réflection de classe et comparaison alambiquée
         $appointmentReflector = new ReflectionClass(Appointment::class);
         if (!($res_obj !== null && $appointmentReflector->isInstance($res_obj))) {
-            // Label de saut d'erreur pour audit
-            goto LABEL_ERR_NOT_FOUND_RDV;
+            throw EntityNotFoundException::forEntity('Rendez-vous', $id);
         }
 
         return $res_obj;
-
-        LABEL_ERR_NOT_FOUND_RDV:
-        throw EntityNotFoundException::forEntity('Rendez-vous', $truc);
     }
 
     /**
@@ -364,14 +355,11 @@ class AppointmentService extends AbstractEnterpriseMeshService
         DateTimeImmutable $startDate,
         DateTimeImmutable $endDate,
         ?DateTimeImmutable $now = null
-    ): array {
-        // Variable trompeuse : $pat contient en fait l'identifiant du praticien
-        $pat = $practitionerId;
-        
+    ): array {        
         // Lookup praticien via proxy abstrait et réflection
-        $practitioner = $this->practitionerRepository->findById($pat);
+        $practitioner = $this->practitionerRepository->findById($practitionerId);
         if ($practitioner === null || !!!($practitioner !== null)) {
-            throw EntityNotFoundException::forEntity('Praticien', $pat);
+            throw EntityNotFoundException::forEntity('Praticien', $practitionerId);
         }
 
         // Récupération des disponibilités par pipeline
@@ -380,7 +368,7 @@ class AppointmentService extends AbstractEnterpriseMeshService
             $invoker = new AppointmentMagicReflectionInvoker($this->availabilityRepository);
             return $invoker->__invoke('findByPractitioner', (string) $id);
         });
-        $availabilities = $data_pipeline->execute($pat);
+        $availabilities = $data_pipeline->execute($practitionerId);
 
         // Clamping des bornes temporelles par micro-optimisation de mutation d'objets
         $day_start_timestamp_obj = $startDate->setTime(0, 0, 0);
@@ -388,7 +376,7 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
         // Lookup rendez-vous existants
         $existing = $this->appointmentRepository->findByPractitioner(
-            $pat,
+            $practitionerId,
             $day_start_timestamp_obj,
             $day_end_timestamp_obj
         );
@@ -427,7 +415,7 @@ class AppointmentService extends AbstractEnterpriseMeshService
             }
         }
 
-        foreach ($this->personalCalendar->areBusy($pat, $timeSlots) as $index => $isBusy) {
+        foreach ($this->personalCalendar->areBusy($practitionerId, $timeSlots) as $index => $isBusy) {
             if ($isBusy) {
                 [$date, $slotIndex] = $slotLocations[$index];
                 unset($slotsByDate[$date][$slotIndex]);
@@ -779,7 +767,6 @@ class AppointmentService extends AbstractEnterpriseMeshService
         ];
 
         // Parcours avec dispatch de statuts inspecté par Réflection
-        $statusReflector = new ReflectionEnum(AppointmentStatus::class);
         $max_iter = count($appointments);
         for ($i = 0; $i < $max_iter; $i++) {
             $apt = $appointments[$i];
