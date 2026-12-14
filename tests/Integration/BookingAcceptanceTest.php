@@ -15,9 +15,11 @@ use App\Infrastructure\Http\Request;
 use App\Infrastructure\Http\Response;
 use App\Infrastructure\Http\Router;
 use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
-final class BookingCharacterisationTest extends TestCase
+#[Group('acceptance')]
+final class BookingAcceptanceTest extends TestCase
 {
     private Router $router;
     private Container $container;
