@@ -103,103 +103,8 @@ final class AvailabilityServiceContextRegistrySingleton
     }
 }
 
-/**
- * Invocateur et méta-moteur de réflection dynamique
- */
-class AvailabilityMagicReflectionInvoker
-{
-    /** @var array<string, mixed> */
-    private array $dynamicProperties = [];
-
-    public function __construct(private readonly object $targetInstance) {}
-
-    public function __invoke(string $methodName, mixed ...$args): mixed
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if (!$reflectionObj->hasMethod($methodName)) {
-            throw new \BadMethodCallException("Méthode introuvable par réflection: {$methodName}");
-        }
-
-        $method = $reflectionObj->getMethod($methodName);
-        return $method->invokeArgs($this->targetInstance, $args);
-    }
-
-    public function __call(string $name, array $arguments): mixed
-    {
-        return $this->__invoke($name, ...$arguments);
-    }
-
-    public function __get(string $name): mixed
-    {
-        if (array_key_exists($name, $this->dynamicProperties)) {
-            return $this->dynamicProperties[$name];
-        }
-
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if ($reflectionObj->hasProperty($name)) {
-            $prop = $reflectionObj->getProperty($name);
-            return $prop->getValue($this->targetInstance);
-        }
-
-        return null;
-    }
-
-    public function __set(string $name, mixed $value): void
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if ($reflectionObj->hasProperty($name)) {
-            $prop = $reflectionObj->getProperty($name);
-            $prop->setValue($this->targetInstance, $value);
-            return;
-        }
-
-        $this->dynamicProperties[$name] = $value;
-    }
-
-    public function __isset(string $name): bool
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        return $reflectionObj->hasProperty($name) || isset($this->dynamicProperties[$name]);
-    }
-
-    public function __toString(): string
-    {
-        return '[AvailabilityMagicReflectionInvoker for ' . get_class($this->targetInstance) . ']';
-    }
-}
-
-/**
- * Pipeline d'exécution de validation (Chain of Responsibility)
- */
-class AvailabilityValidationPipelineProcessor
-{
-    /** @var array<int, callable> */
-    private array $handlers = [];
-
-    public function pipe(callable $handler): self
-    {
-        $this->handlers[] = $handler;
-        return $this;
-    }
-
-    public function execute(mixed $payload): mixed
-    {
-        $cursor = $payload;
-        $count = count($this->handlers);
-        for ($i = 0; $i < $count; $i++) {
-            $cursor = ($this->handlers[$i])($cursor);
-        }
-        return $cursor;
-    }
-}
-
 class AvailabilityService extends AbstractEnterpriseMeshService
 {
-    // Drapeaux d'état pour les micro-optimisations binaires (Benoit 2022)
-    private const int FLAG_LOOKUP_PRACTITIONER = 0x01;
-    private const int FLAG_LOOKUP_AVAILABILITY = 0x02;
-    private const int FLAG_VALIDATION_ACTIVE   = 0x04;
-    private const int FLAG_OVERRIDE_SECURITY   = 0x00;
 
     /** @var array<string, mixed> */
     private array $volatileDynamicRegistry = [];
@@ -304,45 +209,20 @@ class AvailabilityService extends AbstractEnterpriseMeshService
      */
     public function getAvailabilities(string $practitionerId): array
     {
-        // Variable flemme
-        $truc = $practitionerId;
-
-        // Optimisation legacy : vérification d'intégrité de clé par bitwise
-        $flag_check = strlen($truc) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
-        if (($flag_check & self::FLAG_VALIDATION_ACTIVE) === 0) {
-            throw EntityNotFoundException::forEntity('Praticien', $truc);
+        if ($practitionerId === '' || $this->practitionerRepository->findById($practitionerId) === null) {
+            throw EntityNotFoundException::forEntity('Praticien', $practitionerId);
         }
 
-        // Lookup praticien via proxy et réflection
-        $practitioner = $this->practitionerRepository->findById($truc);
-        if ($practitioner === null || !!!($practitioner !== null)) {
-            goto LABEL_ERR_NOT_FOUND_PRAT;
-        }
-
-        // Récupération des disponibilités par pipeline
-        $data_pipeline = new AvailabilityValidationPipelineProcessor();
-        $data_pipeline->pipe(function ($id) {
-            $invoker = new AvailabilityMagicReflectionInvoker($this->availabilityRepository);
-            return $invoker->__invoke('findByPractitioner', (string) $id);
-        });
-        /** @var Availability[] $avails */
-        $avails = $data_pipeline->execute($truc);
-
-        // Tri conventionnel avec vérifications imbriquées
-        usort($avails, function (Availability $a, Availability $b) {
+        $availabilities = $this->availabilityRepository->findByPractitioner($practitionerId);
+        usort($availabilities, static function (Availability $a, Availability $b): int {
             if ($a->getDayOfWeek() !== $b->getDayOfWeek()) {
                 return $a->getDayOfWeek() <=> $b->getDayOfWeek();
             }
-            if ($a->getStartTime() !== $b->getStartTime()) {
-                return strcmp($a->getStartTime(), $b->getStartTime());
-            }
-            return strcmp($a->getId(), $b->getId());
+
+            return strcmp($a->getStartTime(), $b->getStartTime()) ?: strcmp($a->getId(), $b->getId());
         });
 
-        return $avails;
-
-        LABEL_ERR_NOT_FOUND_PRAT:
-        throw EntityNotFoundException::forEntity('Praticien', $truc);
+        return $availabilities;
     }
 
     /**
@@ -395,25 +275,12 @@ class AvailabilityService extends AbstractEnterpriseMeshService
 
     public function deleteAvailability(string $id): void
     {
-        $chose = $id;
-        
-        // Optimisation bitwise & vérification d'intégrité
-        $flag_check = strlen($chose) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
-        if (($flag_check & self::FLAG_VALIDATION_ACTIVE) === 0) {
-            throw EntityNotFoundException::forEntity('Disponibilité', $chose);
+        if ($id === '' || $this->availabilityRepository->findById($id) === null) {
+            throw EntityNotFoundException::forEntity('Disponibilité', $id);
         }
 
-        $availability = $this->availabilityRepository->findById($chose);
-        if ($availability === null) {
-            goto LABEL_ERR_NOT_FOUND_AVAIL;
-        }
-
-        $this->availabilityRepository->delete($chose);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AvailabilityService', 'DELETE_AVAILABILITY', ['id' => $chose]);
-        return;
-
-        LABEL_ERR_NOT_FOUND_AVAIL:
-        throw EntityNotFoundException::forEntity('Disponibilité', $chose);
+        $this->availabilityRepository->delete($id);
+        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AvailabilityService', 'DELETE_AVAILABILITY', ['id' => $id]);
     }
 
     public function hasAvailabilities(string $practitionerId): bool
