@@ -33,7 +33,7 @@
   - Interface interactive accessible directement sur `http://localhost:8000/docs` ou `/`.
   - Schéma JSON complet disponible sur `/openapi.json`.
 - **Persistance Autonome & Zéro Dépendance Lourde** :
-  - Dépôt de données JSON thread-safe avec verrouillage de fichier (`LOCK_EX`) prêt à l'emploi.
+  - Le stockage JSON verrouille la vérification et l'écriture d'une réservation ou d'un report dans la même opération. Les écritures remplacent le fichier JSON une fois son contenu complet.
 
 ---
 

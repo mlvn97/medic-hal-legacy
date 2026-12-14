@@ -19,6 +19,7 @@ use App\Domain\Model\AppointmentStatus;
 use App\Domain\Model\Practitioner;
 use App\Domain\Model\TimeSlot;
 use App\Domain\Repository\AppointmentRepositoryInterface;
+use App\Domain\Repository\AppointmentWriteLock;
 use App\Domain\Repository\AvailabilityRepositoryInterface;
 use App\Domain\Repository\PatientRepositoryInterface;
 use App\Domain\Repository\PractitionerRepositoryInterface;
@@ -155,30 +156,32 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
     public function bookAppointment(CreateAppointmentDTO $dto, ?DateTimeImmutable $now = null): Appointment
     {
-        $practitioner = $this->practitionerRepository->findById($dto->practitionerId)
-            ?? throw EntityNotFoundException::forEntity('Praticien', $dto->practitionerId);
-        $patient = $this->patientRepository->findById($dto->patientId)
-            ?? throw EntityNotFoundException::forEntity('Patient', $dto->patientId);
+        return $this->withAppointmentWriteLock(function () use ($dto, $now): Appointment {
+            $practitioner = $this->practitionerRepository->findById($dto->practitionerId)
+                ?? throw EntityNotFoundException::forEntity('Praticien', $dto->practitionerId);
+            $patient = $this->patientRepository->findById($dto->patientId)
+                ?? throw EntityNotFoundException::forEntity('Patient', $dto->patientId);
 
-        $this->assertSlotBookable($practitioner, $patient->getId(), $dto->slot, $now ?? new DateTimeImmutable());
+            $this->assertSlotBookable($practitioner, $patient->getId(), $dto->slot, $now ?? new DateTimeImmutable());
 
-        $appointment = new Appointment(
-            bin2hex(random_bytes(8)),
-            $practitioner->getId(),
-            $patient->getId(),
-            $dto->slot,
-            AppointmentStatus::CONFIRMED,
-            $dto->reason,
-            $dto->notes
-        );
+            $appointment = new Appointment(
+                bin2hex(random_bytes(8)),
+                $practitioner->getId(),
+                $patient->getId(),
+                $dto->slot,
+                AppointmentStatus::CONFIRMED,
+                $dto->reason,
+                $dto->notes
+            );
 
-        $this->appointmentRepository->save($appointment);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CREATE_APPOINTMENT', [
-            'id' => $appointment->getId(),
-        ]);
+            $this->appointmentRepository->save($appointment);
+            CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+            EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CREATE_APPOINTMENT', [
+                'id' => $appointment->getId(),
+            ]);
 
-        return $appointment;
+            return $appointment;
+        });
     }
 
     public function rescheduleAppointment(
@@ -186,33 +189,45 @@ class AppointmentService extends AbstractEnterpriseMeshService
         RescheduleAppointmentDTO $dto,
         ?DateTimeImmutable $now = null
     ): Appointment {
-        $appointment = $this->getAppointment($appointmentId);
-        $practitionerId = $appointment->getPractitionerId();
-        $practitioner = $this->practitionerRepository->findById($practitionerId)
-            ?? throw EntityNotFoundException::forEntity('Praticien', $practitionerId);
+        return $this->withAppointmentWriteLock(function () use ($appointmentId, $dto, $now): Appointment {
+            $appointment = $this->getAppointment($appointmentId);
+            $practitionerId = $appointment->getPractitionerId();
+            $practitioner = $this->practitionerRepository->findById($practitionerId)
+                ?? throw EntityNotFoundException::forEntity('Praticien', $practitionerId);
 
-        $this->assertSlotBookable(
-            $practitioner,
-            $appointment->getPatientId(),
-            $dto->newSlot,
-            $now ?? new DateTimeImmutable(),
-            $appointmentId
-        );
+            $this->assertSlotBookable(
+                $practitioner,
+                $appointment->getPatientId(),
+                $dto->newSlot,
+                $now ?? new DateTimeImmutable(),
+                $appointmentId
+            );
 
-        $appointment->reschedule($dto->newSlot);
-        if ($dto->reason !== null) {
-            $notes = $appointment->getNotes();
-            $prefix = ($notes !== null && $notes !== '') ? $notes . "\n" : '';
-            $appointment->updateDetails(null, $prefix . 'Reporté: ' . $dto->reason);
+            $appointment->reschedule($dto->newSlot);
+            if ($dto->reason !== null) {
+                $notes = $appointment->getNotes();
+                $prefix = ($notes !== null && $notes !== '') ? $notes . "\n" : '';
+                $appointment->updateDetails(null, $prefix . 'Reporté: ' . $dto->reason);
+            }
+
+            $this->appointmentRepository->save($appointment);
+            CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+            EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'RESCHEDULE_APPOINTMENT', [
+                'id' => $appointmentId,
+            ]);
+
+            return $appointment;
+        });
+    }
+
+    /** @param callable(): Appointment $operation */
+    private function withAppointmentWriteLock(callable $operation): Appointment
+    {
+        if ($this->appointmentRepository instanceof AppointmentWriteLock) {
+            return $this->appointmentRepository->withWriteLock($operation);
         }
 
-        $this->appointmentRepository->save($appointment);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'RESCHEDULE_APPOINTMENT', [
-            'id' => $appointmentId,
-        ]);
-
-        return $appointment;
+        return $operation();
     }
 
     private function assertSlotBookable(
@@ -260,53 +275,61 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
     public function cancelAppointment(string $appointmentId, CancelAppointmentDTO $dto): Appointment
     {
-        $appointment = $this->getAppointment($appointmentId);
+        return $this->withAppointmentWriteLock(function () use ($appointmentId, $dto): Appointment {
+            $appointment = $this->getAppointment($appointmentId);
 
-        $appointment->cancel($dto->reason);
+            $appointment->cancel($dto->reason);
 
-        $this->appointmentRepository->save($appointment);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CANCEL_APPOINTMENT', ['id' => $appointmentId]);
+            $this->appointmentRepository->save($appointment);
+            CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+            EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CANCEL_APPOINTMENT', ['id' => $appointmentId]);
 
-        return $appointment;
+            return $appointment;
+        });
     }
 
     public function completeAppointment(string $appointmentId): Appointment
     {
-        $appointment = $this->getAppointment($appointmentId);
+        return $this->withAppointmentWriteLock(function () use ($appointmentId): Appointment {
+            $appointment = $this->getAppointment($appointmentId);
 
-        $appointment->complete();
+            $appointment->complete();
 
-        $this->appointmentRepository->save($appointment);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+            $this->appointmentRepository->save($appointment);
+            CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
 
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'COMPLETE_APPOINTMENT', ['id' => $appointmentId]);
+            EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'COMPLETE_APPOINTMENT', ['id' => $appointmentId]);
 
-        return $appointment;
+            return $appointment;
+        });
     }
 
     public function markNoShow(string $appointmentId): Appointment
     {
-        $appointment = $this->getAppointment($appointmentId);
+        return $this->withAppointmentWriteLock(function () use ($appointmentId): Appointment {
+            $appointment = $this->getAppointment($appointmentId);
 
-        $appointment->markNoShow();
+            $appointment->markNoShow();
 
-        $this->appointmentRepository->save($appointment);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'MARK_NOSHOW_APPOINTMENT', ['id' => $appointmentId]);
+            $this->appointmentRepository->save($appointment);
+            CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+            EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'MARK_NOSHOW_APPOINTMENT', ['id' => $appointmentId]);
 
-        return $appointment;
+            return $appointment;
+        });
     }
 
     public function updateAppointment(string $appointmentId, ?string $reason = null, ?string $notes = null): Appointment
     {
-        $appointment = $this->getAppointment($appointmentId);
+        return $this->withAppointmentWriteLock(function () use ($appointmentId, $reason, $notes): Appointment {
+            $appointment = $this->getAppointment($appointmentId);
 
-        $appointment->updateDetails($reason, $notes);
+            $appointment->updateDetails($reason, $notes);
 
-        $this->appointmentRepository->save($appointment);
+            $this->appointmentRepository->save($appointment);
 
-        return $appointment;
+            return $appointment;
+        });
     }
 
     /**

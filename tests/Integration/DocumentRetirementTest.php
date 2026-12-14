@@ -62,6 +62,9 @@ final class DocumentRetirementTest extends TestCase
             self::assertSame($documents, $saved['documents']);
         } finally {
             unlink($path);
+            if (is_file($path . '.lock')) {
+                unlink($path . '.lock');
+            }
         }
     }
 }
