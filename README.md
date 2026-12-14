@@ -11,7 +11,9 @@
 
 ## Résumé du rendu
 
-La version finale est disponible sur [`main`](https://github.com/mlvn97/medic-hal-legacy/tree/main). La [pull request nº 1](https://github.com/mlvn97/medic-hal-legacy/pull/1) est fusionnée dans `main` au commit `f5babc4`. Elle présente le découpage des changements et les résultats de validation.
+La version finale est disponible sur [`main`](https://github.com/mlvn97/medic-hal-legacy/tree/main). La branche [`golden-master`](https://github.com/mlvn97/medic-hal-legacy/tree/golden-master) part de l’état initial, introduit les tests de caractérisation avant les modifications et conserve ces scénarios comme tests d’acceptation. Le [commit de fusion `65b17f9`](https://github.com/mlvn97/medic-hal-legacy/commit/65b17f9) matérialise ce parcours dans le graphe Git.
+
+La [pull request nº 1](https://github.com/mlvn97/medic-hal-legacy/pull/1) a intégré les changements fonctionnels sur `main` à `f5babc4`. Elle présente le découpage des changements et les résultats de validation.
 
 - Le calendrier iCal personnel du praticien est vérifié avant toute réservation ou tout report. Les créneaux occupés sont retirés de la liste des disponibilités.
 - Le module documentaire et ses sept routes ont été retirés. Les documents historiques sont conservés et Swagger reste accessible.
@@ -26,7 +28,7 @@ La version finale est disponible sur [`main`](https://github.com/mlvn97/medic-ha
 | [Caractérisation avant le retrait des registres](https://github.com/mlvn97/medic-hal-legacy/tree/tests/characterisation-registres), commit `b99fbf4` | 11 tests et 168 assertions avant le nettoyage | Les mêmes 11 tests et 168 assertions passent après le nettoyage |
 | [Réservations simultanées](tests/Integration/ConcurrentBookingTest.php) | Deux réponses `201` pour le même créneau | Un `201`, un `409` et un seul rendez-vous enregistré |
 
-La suite finale a été relancée dans Docker depuis une copie propre de `f5babc4`. **17 tests, 248 assertions et aucun échec.**
+Sur `golden-master`, les **11 tests d’acceptation passent avec 168 assertions**. La suite complète a été vérifiée dans Docker sur la version finale et après la conversion en tests d’acceptation, avec **17 tests, 248 assertions et aucun échec**.
 
 La démonstration HTTP a également confirmé qu’un report refusé conserve le rendez-vous initial, qu’un calendrier indisponible renvoie `503` et que les sept anciennes routes documentaires renvoient `404`. Elle utilise un fichier `.ics` local. La validation avec le flux HTTPS d’un praticien réel reste à faire avant une mise en service.
 
