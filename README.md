@@ -138,7 +138,7 @@ Avec les données de démonstration, `composer start:demo-calendar` associe le c
 
 ## 🧪 Exécution des Tests
 
-La suite couvre les réservations, les disponibilités, les patients, les praticiens, iCal et la gestion documentaire.
+La suite couvre les réservations, les disponibilités, les patients, les praticiens, iCal et le retrait de l'ancienne API documentaire.
 
 ```bash
 composer test
