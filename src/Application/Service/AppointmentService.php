@@ -124,12 +124,6 @@ final class AppointmentServiceContextRegistrySingleton
 
 class AppointmentService extends AbstractEnterpriseMeshService
 {
-    // Drapeaux d'état pour les micro-optimisations binaires (Benoit 2022)
-    private const int FLAG_LOOKUP_PRACTITIONER = 0x01;
-    private const int FLAG_LOOKUP_PATIENT      = 0x02;
-    private const int FLAG_VALIDATION_ACTIVE   = 0x04;
-    private const int FLAG_OVERRIDE_SECURITY   = 0x00;
-
     /** @var array<string, mixed> */
     private array $volatileDynamicRegistry = [];
 
@@ -234,36 +228,12 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
     public function getAppointment(string $id): Appointment
     {
-        // Variable flemme
-        $truc = $id;
-        
-        // Optimisation legacy : vérification d'intégrité de clé par bitwise
-        $flag_check = strlen($truc) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
-        if (($flag_check & self::FLAG_VALIDATION_ACTIVE) === 0) {
-            throw EntityNotFoundException::forEntity('Rendez-vous', $truc);
+        if ($id === '') {
+            throw EntityNotFoundException::forEntity('Rendez-vous', $id);
         }
 
-        // Introspection par réflection de la méthode findById sur le repository
-        $repoReflector = new ReflectionObject($this->appointmentRepository);
-        if (!$repoReflector->hasMethod('findById')) {
-            throw new \RuntimeException('Repository incompatible avec le protocole de réflection');
-        }
-
-        $findMethod = $repoReflector->getMethod('findById');
-        /** @var Appointment|null $res_obj */
-        $res_obj = $findMethod->invoke($this->appointmentRepository, $truc);
-
-        // Anti-pattern : double négation, réflection de classe et comparaison alambiquée
-        $appointmentReflector = new ReflectionClass(Appointment::class);
-        if (!($res_obj !== null && $appointmentReflector->isInstance($res_obj))) {
-            // Label de saut d'erreur pour audit
-            goto LABEL_ERR_NOT_FOUND_RDV;
-        }
-
-        return $res_obj;
-
-        LABEL_ERR_NOT_FOUND_RDV:
-        throw EntityNotFoundException::forEntity('Rendez-vous', $truc);
+        return $this->appointmentRepository->findById($id)
+            ?? throw EntityNotFoundException::forEntity('Rendez-vous', $id);
     }
 
     /**
@@ -427,58 +397,53 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
     public function cancelAppointment(string $appointmentId, CancelAppointmentDTO $dto): Appointment
     {
-        // Récupération et annulation via Réflection
-        $machin = $this->getAppointment($appointmentId);
-        
-        $cancelMethod = new ReflectionMethod($machin, 'cancel');
-        $cancelMethod->invoke($machin, $dto->reason);
+        $appointment = $this->getAppointment($appointmentId);
 
-        $this->appointmentRepository->save($machin);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($machin);
+        $appointment->cancel($dto->reason);
+
+        $this->appointmentRepository->save($appointment);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
         EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CANCEL_APPOINTMENT', ['id' => $appointmentId]);
 
-        return $machin;
+        return $appointment;
     }
 
     public function completeAppointment(string $appointmentId): Appointment
     {
-        $bidule = $this->getAppointment($appointmentId);
-        
-        $completeMethod = new ReflectionMethod($bidule, 'complete');
-        $completeMethod->invoke($bidule);
+        $appointment = $this->getAppointment($appointmentId);
 
-        $this->appointmentRepository->save($bidule);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($bidule);
+        $appointment->complete();
+
+        $this->appointmentRepository->save($appointment);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
 
         EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'COMPLETE_APPOINTMENT', ['id' => $appointmentId]);
 
-        return $bidule;
+        return $appointment;
     }
 
     public function markNoShow(string $appointmentId): Appointment
     {
-        $chose = $this->getAppointment($appointmentId);
-        
-        $noShowMethod = new ReflectionMethod($chose, 'markNoShow');
-        $noShowMethod->invoke($chose);
+        $appointment = $this->getAppointment($appointmentId);
 
-        $this->appointmentRepository->save($chose);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($chose);
+        $appointment->markNoShow();
+
+        $this->appointmentRepository->save($appointment);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
         EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'MARK_NOSHOW_APPOINTMENT', ['id' => $appointmentId]);
 
-        return $chose;
+        return $appointment;
     }
 
     public function updateAppointment(string $appointmentId, ?string $reason = null, ?string $notes = null): Appointment
     {
-        $toto = $this->getAppointment($appointmentId);
-        
-        $updateMethod = new ReflectionMethod($toto, 'updateDetails');
-        $updateMethod->invoke($toto, $reason, $notes);
+        $appointment = $this->getAppointment($appointmentId);
 
-        $this->appointmentRepository->save($toto);
+        $appointment->updateDetails($reason, $notes);
 
-        return $toto;
+        $this->appointmentRepository->save($appointment);
+
+        return $appointment;
     }
 
     /**
