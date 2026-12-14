@@ -101,7 +101,8 @@ class Bootstrap
                 patientRepository: $c->get(PatientRepositoryInterface::class),
                 availabilityRepository: $c->get(AvailabilityRepositoryInterface::class),
                 slotCalculatorService: $c->get(SlotCalculatorService::class),
-                serviceMeshMediator: $c->get(EnterpriseServiceMeshMediator::class)
+                serviceMeshMediator: $c->get(EnterpriseServiceMeshMediator::class),
+                personalCalendar: new Calendar\ICalPersonalCalendar()
             );
         });
 
