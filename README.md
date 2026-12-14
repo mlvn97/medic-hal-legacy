@@ -2,12 +2,33 @@
 
 [![PHP Version](https://img.shields.io/badge/PHP-8.3%2B-blue.svg)](https://php.net)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-10%2F10%20Pass-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-17%2F17-brightgreen.svg)](#résumé-du-rendu)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.0.3-orange.svg)]()
 
 **Santé Connect** est une solution d'API REST complète, moderne et haute performance dédiée à la prise de rendez-vous pour les professionnels et praticiens de santé (médecins généralistes, spécialistes, dentistes, kinésithérapeutes, etc.) et leurs patients.
 
 ---
+
+## Résumé du rendu
+
+La version finale est disponible sur [`main`](https://github.com/mlvn97/medic-hal-legacy/tree/main). La [pull request nº 1](https://github.com/mlvn97/medic-hal-legacy/pull/1) est fusionnée dans `main` au commit `f5babc4`. Elle présente le découpage des changements et les résultats de validation.
+
+- Le calendrier iCal personnel du praticien est vérifié avant toute réservation ou tout report. Les créneaux occupés sont retirés de la liste des disponibilités.
+- Le module documentaire et ses sept routes ont été retirés. Les documents historiques sont conservés et Swagger reste accessible.
+- Les services ont été simplifiés, les registres dynamiques et les appels par réflexion ont été retirés, et Composer reconstruit les dépendances depuis `composer.lock`.
+- Un verrou couvre la vérification du créneau et l’enregistrement des réservations concurrentes.
+
+### Tests avant et après
+
+| Vérification | Avant | Après |
+|---|---|---|
+| [Caractérisation des rendez-vous](https://github.com/mlvn97/medic-hal-legacy/tree/tests/characterisation-rendez-vous), commit `34b845a` | 5 tests et 93 assertions sur le code initial `2785fab` | Les mêmes 5 tests et 93 assertions passent après les modifications fonctionnelles |
+| [Caractérisation avant le retrait des registres](https://github.com/mlvn97/medic-hal-legacy/tree/tests/characterisation-registres), commit `b99fbf4` | 11 tests et 168 assertions avant le nettoyage | Les mêmes 11 tests et 168 assertions passent après le nettoyage |
+| [Réservations simultanées](tests/Integration/ConcurrentBookingTest.php) | Deux réponses `201` pour le même créneau | Un `201`, un `409` et un seul rendez-vous enregistré |
+
+La suite finale a été relancée dans Docker depuis une copie propre de `f5babc4`. **17 tests, 248 assertions et aucun échec.**
+
+La démonstration HTTP a également confirmé qu’un report refusé conserve le rendez-vous initial, qu’un calendrier indisponible renvoie `503` et que les sept anciennes routes documentaires renvoient `404`. Elle utilise un fichier `.ics` local. La validation avec le flux HTTPS d’un praticien réel reste à faire avant une mise en service.
 
 ## 🌟 Fonctionnalités Principales
 
