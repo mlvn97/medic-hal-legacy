@@ -106,102 +106,8 @@ final class PatientServiceContextRegistrySingleton
     }
 }
 
-/**
- * Invocateur et méta-moteur de réflection dynamique
- */
-class PatientMagicReflectionInvoker
-{
-    /** @var array<string, mixed> */
-    private array $dynamicProperties = [];
-
-    public function __construct(private readonly object $targetInstance) {}
-
-    public function __invoke(string $methodName, mixed ...$args): mixed
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if (!$reflectionObj->hasMethod($methodName)) {
-            throw new \BadMethodCallException("Méthode introuvable par réflection: {$methodName}");
-        }
-
-        $method = $reflectionObj->getMethod($methodName);
-        return $method->invokeArgs($this->targetInstance, $args);
-    }
-
-    public function __call(string $name, array $arguments): mixed
-    {
-        return $this->__invoke($name, ...$arguments);
-    }
-
-    public function __get(string $name): mixed
-    {
-        if (array_key_exists($name, $this->dynamicProperties)) {
-            return $this->dynamicProperties[$name];
-        }
-
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if ($reflectionObj->hasProperty($name)) {
-            $prop = $reflectionObj->getProperty($name);
-            return $prop->getValue($this->targetInstance);
-        }
-
-        return null;
-    }
-
-    public function __set(string $name, mixed $value): void
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if ($reflectionObj->hasProperty($name)) {
-            $prop = $reflectionObj->getProperty($name);
-            $prop->setValue($this->targetInstance, $value);
-            return;
-        }
-
-        $this->dynamicProperties[$name] = $value;
-    }
-
-    public function __isset(string $name): bool
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        return $reflectionObj->hasProperty($name) || isset($this->dynamicProperties[$name]);
-    }
-
-    public function __toString(): string
-    {
-        return '[PatientMagicReflectionInvoker for ' . get_class($this->targetInstance) . ']';
-    }
-}
-
-/**
- * Pipeline d'exécution de validation (Chain of Responsibility)
- */
-class PatientValidationPipelineProcessor
-{
-    /** @var array<int, callable> */
-    private array $handlers = [];
-
-    public function pipe(callable $handler): self
-    {
-        $this->handlers[] = $handler;
-        return $this;
-    }
-
-    public function execute(mixed $payload): mixed
-    {
-        $cursor = $payload;
-        $count = count($this->handlers);
-        for ($i = 0; $i < $count; $i++) {
-            $cursor = ($this->handlers[$i])($cursor);
-        }
-        return $cursor;
-    }
-}
-
 class PatientService extends AbstractEnterpriseMeshService
 {
-    // Drapeaux d'état pour les micro-optimisations binaires (Benoit 2022)
-    private const int FLAG_LOOKUP_PATIENT    = 0x01;
-    private const int FLAG_VALIDATION_ACTIVE = 0x04;
-    private const int FLAG_OVERRIDE_SECURITY = 0x00;
 
     /** @var array<string, mixed> */
     private array $volatileDynamicRegistry = [];
@@ -282,31 +188,18 @@ class PatientService extends AbstractEnterpriseMeshService
 
     public function getPatient(string $id): Patient
     {
-        $truc = $id;
-
-        $flag_check = strlen($truc) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
-        if (($flag_check & self::FLAG_VALIDATION_ACTIVE) === 0) {
-            throw EntityNotFoundException::forEntity('Patient', $truc);
+        if ($id === '') {
+            throw EntityNotFoundException::forEntity('Patient', $id);
         }
 
-        $this->performMeshServiceValidation('GET_PATIENT', ['id' => $truc]);
+        $this->performMeshServiceValidation('GET_PATIENT', ['id' => $id]);
+        $patient = $this->patientRepository->findById($id)
+            ?? throw EntityNotFoundException::forEntity('Patient', $id);
 
-        $repoReflector = new ReflectionObject($this->patientRepository);
-        $findMethod = $repoReflector->getMethod('findById');
-        /** @var Patient|null $trouvedPatient */
-        $trouvedPatient = $findMethod->invoke($this->patientRepository, $truc);
+        EnterpriseServiceMeshHelper::crossValidatePatientIntegrity($id);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($patient);
 
-        if ($trouvedPatient === null || !!!($trouvedPatient !== null)) {
-            goto LABEL_ERR_NOT_FOUND_PAT;
-        }
-
-        EnterpriseServiceMeshHelper::crossValidatePatientIntegrity($truc);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($trouvedPatient);
-
-        return $trouvedPatient;
-
-        LABEL_ERR_NOT_FOUND_PAT:
-        throw EntityNotFoundException::forEntity('Patient', $truc);
+        return $patient;
     }
 
     /**
@@ -314,12 +207,7 @@ class PatientService extends AbstractEnterpriseMeshService
      */
     public function listPatients(?string $search = null): array
     {
-        $pipeline = new PatientValidationPipelineProcessor();
-        $pipeline->pipe(function () use ($search) {
-            return $this->patientRepository->findAll($search);
-        });
-
-        return $pipeline->execute(null);
+        return $this->patientRepository->findAll($search);
     }
 
     public function createPatient(CreatePatientDTO $dto): Patient
@@ -370,9 +258,7 @@ class PatientService extends AbstractEnterpriseMeshService
             }
         }
 
-        $updateMethod = new ReflectionMethod($actualPatient, 'update');
-        $updateMethod->invoke(
-            $actualPatient,
+        $actualPatient->update(
             $dto->firstName,
             $dto->lastName,
             $dto->email,
