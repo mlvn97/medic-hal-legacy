@@ -7,6 +7,7 @@ namespace App\Infrastructure\Calendar;
 use App\Application\Service\PersonalCalendar;
 use App\Domain\Exception\PersonalCalendarUnavailableException;
 use App\Domain\Model\TimeSlot;
+use DateTimeImmutable;
 use DateTimeZone;
 use RuntimeException;
 use Sabre\VObject\Component\VCalendar;
@@ -22,12 +23,12 @@ final class ICalPersonalCalendar implements PersonalCalendar
     {
     }
 
-    public function isBusy(string $practitionerId, TimeSlot $slot): bool
+    public function getBusySlots(string $practitionerId, TimeSlot $range): array
     {
         try {
             $configuration = $this->configuration ?? getenv('PRACTITIONER_ICAL_CALENDARS');
             if ($configuration === false || $configuration === '') {
-                return false;
+                return [];
             }
 
             $calendars = json_decode($configuration, false, 512, JSON_THROW_ON_ERROR);
@@ -35,7 +36,7 @@ final class ICalPersonalCalendar implements PersonalCalendar
                 throw new RuntimeException('Expected a calendar configuration object.');
             }
             if (!property_exists($calendars, $practitionerId)) {
-                return false;
+                return [];
             }
 
             $settings = $calendars->{$practitionerId};
@@ -45,14 +46,14 @@ final class ICalPersonalCalendar implements PersonalCalendar
             }
 
             $timezone = new DateTimeZone($settings->timezone ?? 'Europe/Paris');
-            $generator = new FreeBusyGenerator($slot->startTime, $slot->endTime, $calendar, $timezone);
+            $generator = new FreeBusyGenerator($range->startTime, $range->endTime, $calendar, $timezone);
+            $busySlots = [];
             foreach ($generator->getResult()->VFREEBUSY->select('FREEBUSY') as $period) {
-                if (strtoupper((string) $period['FBTYPE']) !== 'FREE') {
-                    return true;
-                }
+                [$start, $end] = explode('/', (string) $period, 2);
+                $busySlots[] = new TimeSlot(new DateTimeImmutable($start), new DateTimeImmutable($end));
             }
 
-            return false;
+            return $busySlots;
         } catch (Throwable) {
             throw new PersonalCalendarUnavailableException(
                 'Le calendrier personnel du praticien est temporairement indisponible.'

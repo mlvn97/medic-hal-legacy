@@ -8,5 +8,6 @@ use App\Domain\Model\TimeSlot;
 
 interface PersonalCalendar
 {
-    public function isBusy(string $practitionerId, TimeSlot $slot): bool;
+    /** @return list<TimeSlot> */
+    public function getBusySlots(string $practitionerId, TimeSlot $range): array;
 }

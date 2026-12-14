@@ -132,7 +132,7 @@ Définir `PRACTITIONER_ICAL_CALENDARS` dans l'environnement du processus PHP. La
 
 Le fuseau indiqué s'applique aux événements sans fuseau explicite et aux journées entières. Sa valeur par défaut est `Europe/Paris`. Configurer uniquement des sources approuvées côté serveur et garder les URL privées dans la configuration du déploiement.
 
-La création et le report consultent le calendrier après les contrôles habituels. Un événement occupé qui chevauche le créneau renvoie `409`. Un calendrier configuré mais illisible renvoie `503` sans modifier les rendez-vous. La liste des créneaux repose sur les disponibilités internes. Pour revenir au comportement précédent, retirer le praticien de la configuration ou supprimer la variable.
+La liste des créneaux exclut les plages occupées dans le calendrier personnel. La création et le report consultent de nouveau le calendrier après les contrôles habituels. Un événement occupé qui chevauche le créneau demandé renvoie `409`. Un calendrier configuré mais illisible renvoie `503` sans modifier les rendez-vous. Pour revenir au comportement précédent, retirer le praticien de la configuration ou supprimer la variable.
 
 Avec les données de démonstration, `composer start:demo-calendar` associe le calendrier local de Sophie Martin (`pract-101`) au serveur. L'événement récurrent bloque le lundi de 11 h à 11 h 30, heure de Paris. Utiliser une base de démonstration pour essayer une réservation.
 

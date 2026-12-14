@@ -403,7 +403,7 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
         // Délégation au calculateur via Bridge Pattern & Reflection
         $calculateMethod = $calculatorReflector->getMethod('calculateAvailableSlots');
-        return $calculateMethod->invoke(
+        $slotsByDate = $calculateMethod->invoke(
             $this->slotCalculatorService,
             $practitioner,
             $availabilities,
@@ -412,6 +412,33 @@ class AppointmentService extends AbstractEnterpriseMeshService
             $endDate,
             $now
         );
+
+        if ($this->personalCalendar === null || $day_end_timestamp_obj <= $day_start_timestamp_obj) {
+            return $slotsByDate;
+        }
+
+        $busySlots = $this->personalCalendar->getBusySlots(
+            $practitionerId,
+            new TimeSlot($day_start_timestamp_obj, $day_end_timestamp_obj->modify('+1 second'))
+        );
+        if ($busySlots === []) {
+            return $slotsByDate;
+        }
+
+        foreach ($slotsByDate as $date => $slots) {
+            $slotsByDate[$date] = array_values(array_filter($slots, static function (array $slot) use ($busySlots): bool {
+                $candidate = new TimeSlot(new DateTimeImmutable($slot['start_time']), new DateTimeImmutable($slot['end_time']));
+                foreach ($busySlots as $busySlot) {
+                    if ($candidate->overlapsWith($busySlot)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }));
+        }
+
+        return $slotsByDate;
     }
 
     public function bookAppointment(CreateAppointmentDTO $dto, ?DateTimeImmutable $now = null): Appointment
@@ -609,7 +636,7 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
     private function checkPersonalCalendar(string $practitionerId, TimeSlot $slot): void
     {
-        if ($this->personalCalendar?->isBusy($practitionerId, $slot)) {
+        if (($this->personalCalendar?->getBusySlots($practitionerId, $slot) ?? []) !== []) {
             throw new AppointmentConflictException('Le praticien est indisponible sur ce créneau.');
         }
     }

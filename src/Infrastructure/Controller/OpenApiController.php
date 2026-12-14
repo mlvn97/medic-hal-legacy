@@ -153,6 +153,7 @@ class OpenApiController extends BaseController
                         ],
                         'responses' => [
                             '200' => ['description' => 'Créneaux disponibles groupés par date'],
+                            '503' => ['description' => 'Calendrier personnel temporairement indisponible'],
                         ],
                     ],
                 ],
@@ -259,8 +260,9 @@ class OpenApiController extends BaseController
                         'responses' => [
                             '201' => ['description' => 'Rendez-vous réservé avec succès'],
                             '400' => ['description' => 'Créneau en dehors des disponibilités ou passé'],
-                            '409' => ['description' => 'Conflit d\'horaire (praticien ou patient occupé)'],
+                            '409' => ['description' => 'Conflit d\'horaire (praticien, patient ou calendrier personnel occupé)'],
                             '422' => ['description' => 'Paramètres invalides'],
+                            '503' => ['description' => 'Calendrier personnel temporairement indisponible'],
                         ],
                     ],
                 ],
@@ -302,6 +304,7 @@ class OpenApiController extends BaseController
                         'responses' => [
                             '200' => ['description' => 'Rendez-vous reporté avec succès'],
                             '409' => ['description' => 'Nouveau créneau indisponible'],
+                            '503' => ['description' => 'Calendrier personnel temporairement indisponible'],
                         ],
                     ],
                 ],

@@ -59,6 +59,10 @@ final class PersonalCalendarApiTest extends TestCase
             'END:VEVENT',
         ]);
 
+        $slots = $this->data($this->listSlots($practitioner))['slots'][$this->date];
+        $starts = array_column($slots, 'start_time');
+        self::assertNotContains($this->slot('09:00')['start_time'], $starts);
+        self::assertContains($this->slot('09:30')['start_time'], $starts);
         self::assertSame(409, $this->book($practitioner, $patient, '09:00')->getStatusCode());
         $booked = $this->data($this->book($practitioner, $patient, '09:30'), 201);
         $path = '/api/appointments/' . $booked['id'];
@@ -91,6 +95,7 @@ final class PersonalCalendarApiTest extends TestCase
         $this->configureCalendar($practitioner, []);
         file_put_contents($this->calendarFile, 'Invalid calendar');
 
+        self::assertSame(503, $this->listSlots($practitioner)->getStatusCode());
         self::assertSame(503, $this->book($practitioner, $patient, '09:30')->getStatusCode());
         $path = '/api/appointments/' . $original['id'];
         self::assertSame(503, $this->request('PATCH', $path . '/reschedule', $this->slot('09:30'))->getStatusCode());
@@ -144,6 +149,15 @@ final class PersonalCalendarApiTest extends TestCase
         putenv('PRACTITIONER_ICAL_CALENDARS=' . json_encode([
             $practitioner => ['source' => $file, 'timezone' => 'Europe/Paris'],
         ], JSON_THROW_ON_ERROR));
+    }
+
+    private function listSlots(string $practitioner): Response
+    {
+        return $this->router->dispatch(new Request(
+            'GET',
+            "/api/practitioners/$practitioner/slots",
+            queryParams: ['date' => $this->date . ' Europe/Paris']
+        ));
     }
 
     private function request(string $method, string $path, array $body = []): Response

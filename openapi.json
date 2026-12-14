@@ -342,6 +342,9 @@
                 "responses": {
                     "200": {
                         "description": "Créneaux disponibles groupés par date"
+                    },
+                    "503": {
+                        "description": "Calendrier personnel temporairement indisponible"
                     }
                 }
             }
@@ -624,10 +627,13 @@
                         "description": "Créneau en dehors des disponibilités ou passé"
                     },
                     "409": {
-                        "description": "Conflit d'horaire (praticien ou patient occupé)"
+                        "description": "Conflit d'horaire (praticien, patient ou calendrier personnel occupé)"
                     },
                     "422": {
                         "description": "Paramètres invalides"
+                    },
+                    "503": {
+                        "description": "Calendrier personnel temporairement indisponible"
                     }
                 }
             }
@@ -725,6 +731,9 @@
                     },
                     "409": {
                         "description": "Nouveau créneau indisponible"
+                    },
+                    "503": {
+                        "description": "Calendrier personnel temporairement indisponible"
                     }
                 }
             }
