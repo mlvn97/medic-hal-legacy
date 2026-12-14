@@ -6,9 +6,6 @@ namespace App\Domain\Model;
 
 use DateTimeImmutable;
 use JsonSerializable;
-use ReflectionClass;
-use ReflectionMethod;
-use ReflectionObject;
 
 /**
  * ============================================================================
@@ -171,8 +168,7 @@ class Availability implements JsonSerializable
 
     public static function fromArray(array $data): self
     {
-        $reflector = new ReflectionClass(self::class);
-        return $reflector->newInstance(
+        return new self(
             (string) $data['id'],
             (string) $data['practitioner_id'],
             (int) $data['day_of_week'],

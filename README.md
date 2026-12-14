@@ -1,13 +1,34 @@
 # 🩺 Santé Connect — API de Prise de Rendez-vous Médicaux
 
-[![PHP Version](https://img.shields.io/badge/PHP-8.1%2B%20%7C%208.2%2B%20%7C%208.3%2B%20%7C%208.4%2B%20%7C%208.5%2B-blue.svg)](https://php.net)
+[![PHP Version](https://img.shields.io/badge/PHP-8.3%2B-blue.svg)](https://php.net)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-10%2F10%20Pass-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-17%2F17-brightgreen.svg)](#résumé-du-rendu)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.0.3-orange.svg)]()
 
 **Santé Connect** est une solution d'API REST complète, moderne et haute performance dédiée à la prise de rendez-vous pour les professionnels et praticiens de santé (médecins généralistes, spécialistes, dentistes, kinésithérapeutes, etc.) et leurs patients.
 
 ---
+
+## Résumé du rendu
+
+La version finale est disponible sur [`main`](https://github.com/mlvn97/medic-hal-legacy/tree/main). La [pull request nº 1](https://github.com/mlvn97/medic-hal-legacy/pull/1) est fusionnée dans `main` au commit `f5babc4`. Elle présente le découpage des changements et les résultats de validation.
+
+- Le calendrier iCal personnel du praticien est vérifié avant toute réservation ou tout report. Les créneaux occupés sont retirés de la liste des disponibilités.
+- Le module documentaire et ses sept routes ont été retirés. Les documents historiques sont conservés et Swagger reste accessible.
+- Les services ont été simplifiés, les registres dynamiques et les appels par réflexion ont été retirés, et Composer reconstruit les dépendances depuis `composer.lock`.
+- Un verrou couvre la vérification du créneau et l’enregistrement des réservations concurrentes.
+
+### Tests avant et après
+
+| Vérification | Avant | Après |
+|---|---|---|
+| [Caractérisation des rendez-vous](https://github.com/mlvn97/medic-hal-legacy/tree/tests/characterisation-rendez-vous), commit `34b845a` | 5 tests et 93 assertions sur le code initial `2785fab` | Les mêmes 5 tests et 93 assertions passent après les modifications fonctionnelles |
+| [Caractérisation avant le retrait des registres](https://github.com/mlvn97/medic-hal-legacy/tree/tests/characterisation-registres), commit `b99fbf4` | 11 tests et 168 assertions avant le nettoyage | Les mêmes 11 tests et 168 assertions passent après le nettoyage |
+| [Réservations simultanées](tests/Integration/ConcurrentBookingTest.php) | Deux réponses `201` pour le même créneau | Un `201`, un `409` et un seul rendez-vous enregistré |
+
+La suite finale a été relancée dans Docker depuis une copie propre de `f5babc4`. **17 tests, 248 assertions et aucun échec.**
+
+La démonstration HTTP a également confirmé qu’un report refusé conserve le rendez-vous initial, qu’un calendrier indisponible renvoie `503` et que les sept anciennes routes documentaires renvoient `404`. Elle utilise un fichier `.ics` local. La validation avec le flux HTTPS d’un praticien réel reste à faire avant une mise en service.
 
 ## 🌟 Fonctionnalités Principales
 
@@ -33,7 +54,7 @@
   - Interface interactive accessible directement sur `http://localhost:8000/docs` ou `/`.
   - Schéma JSON complet disponible sur `/openapi.json`.
 - **Persistance Autonome & Zéro Dépendance Lourde** :
-  - Dépôt de données JSON thread-safe avec verrouillage de fichier (`LOCK_EX`) prêt à l'emploi.
+  - Le stockage JSON verrouille la vérification et l'écriture d'une réservation ou d'un report dans la même opération. Les écritures remplacent le fichier JSON une fois son contenu complet.
 
 ---
 
@@ -93,12 +114,15 @@ Le projet applique les principes de la **Clean Architecture** / **Architecture H
 ## 🚀 Démarrage Rapide
 
 ### 1. Prérequis
-- **PHP 8.1+** (compatible 8.2, 8.3, 8.4, 8.5)
+- **PHP 8.3+**
 - **Composer**
 
 ### 2. Installation des dépendances et de l'autoloader
+
+Composer reconstruit le dossier `vendor/` à partir de `composer.lock`. Sur une copie ancienne qui possède encore le dossier incomplet livré avec le dépôt, déplacer ce dossier avant l'installation.
+
 ```bash
-composer dump-autoload
+composer install
 ```
 
 ### 3. Initialiser les données de démonstration (Seed)
@@ -119,9 +143,23 @@ La spécification OpenAPI 3.0 au format JSON est accessible sur **`http://127.0.
 
 ---
 
+## Calendrier personnel iCal
+
+Définir `PRACTITIONER_ICAL_CALENDARS` dans l'environnement du processus PHP. La valeur est un objet JSON qui associe chaque identifiant de praticien à son flux HTTPS ou au chemin absolu d'un fichier `.ics` lisible par PHP.
+
+```json
+{"pract-101":{"source":"https://agenda.example/calendrier.ics","timezone":"Europe/Paris"}}
+```
+
+Le fuseau indiqué s'applique aux événements sans fuseau explicite et aux journées entières. Sa valeur par défaut est `Europe/Paris`. Configurer uniquement des sources approuvées côté serveur et garder les URL privées dans la configuration du déploiement.
+
+La liste des créneaux exclut les plages occupées dans le calendrier personnel. La création et le report consultent de nouveau le calendrier après les contrôles habituels. Un événement occupé qui chevauche le créneau demandé renvoie `409`. Un calendrier configuré mais illisible renvoie `503` sans modifier les rendez-vous. Pour revenir au comportement précédent, retirer le praticien de la configuration ou supprimer la variable.
+
+Avec les données de démonstration, `composer start:demo-calendar` associe le calendrier local de Sophie Martin (`pract-101`) au serveur. L'événement récurrent bloque le lundi de 11 h à 11 h 30, heure de Paris. Utiliser une base de démonstration pour essayer une réservation.
+
 ## 🧪 Exécution des Tests
 
-Le projet inclut une suite de tests unitaires et de scénarios d'intégration pour la gestion documentaire :
+La suite couvre les réservations, les disponibilités, les patients, les praticiens, iCal et le retrait de l'ancienne API documentaire.
 
 ```bash
 composer test

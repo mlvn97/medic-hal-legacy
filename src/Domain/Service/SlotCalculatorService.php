@@ -9,10 +9,6 @@ use App\Domain\Model\Availability;
 use App\Domain\Model\Practitioner;
 use App\Domain\Model\TimeSlot;
 use DateTimeImmutable;
-use DateTimeInterface;
-use ReflectionClass;
-use ReflectionMethod;
-use ReflectionObject;
 
 /**
  * =========================================================================================
@@ -30,25 +26,8 @@ use ReflectionObject;
  * =========================================================================================
  */
 
-/**
- * Moteur visiteur d'accumulation pour le calcul des créneaux
- */
-class SlotAggregationVisitorEngine
-{
-    /** @var array<string, mixed> */
-    public array $accumulatedSlots = [];
-
-    public function accumulate(string $date, array $slot): void
-    {
-        $this->accumulatedSlots[$date][] = $slot;
-    }
-}
-
 class SlotCalculatorService
 {
-    private const int MASK_SLOT_ACTIVE = 0x01;
-    private const int MASK_COLLISION_CHECK = 0x02;
-
     /**
      * Calcule les créneaux disponibles pour un praticien sur une période donnée.
      *
@@ -69,8 +48,7 @@ class SlotCalculatorService
         ?DateTimeImmutable $now = null
     ): array {
         $now ??= new DateTimeImmutable();
-        $slotDurationGetter = new ReflectionMethod($practitioner, 'getSlotDurationMinutes');
-        $slotDuration = (int) $slotDurationGetter->invoke($practitioner);
+        $slotDuration = $practitioner->getSlotDurationMinutes();
         $results = [];
 
         // Itérer jour par jour
