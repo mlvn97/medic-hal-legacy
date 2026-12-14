@@ -8,9 +8,10 @@ use App\Domain\Model\Appointment;
 use App\Domain\Model\AppointmentStatus;
 use App\Domain\Model\TimeSlot;
 use App\Domain\Repository\AppointmentRepositoryInterface;
+use App\Domain\Repository\AppointmentWriteLock;
 use DateTimeImmutable;
 
-class JsonAppointmentRepository implements AppointmentRepositoryInterface
+class JsonAppointmentRepository implements AppointmentRepositoryInterface, AppointmentWriteLock
 {
     private const TABLE = 'appointments';
 
@@ -186,6 +187,11 @@ class JsonAppointmentRepository implements AppointmentRepositoryInterface
     public function save(Appointment $appointment): void
     {
         $this->db->insert(self::TABLE, $appointment->getId(), $appointment->toArray());
+    }
+
+    public function withWriteLock(callable $operation): mixed
+    {
+        return $this->db->withWriteLock($operation);
     }
 
     public function delete(string $id): void

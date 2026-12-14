@@ -6,7 +6,6 @@ namespace App\Application\DTO;
 
 use App\Domain\Exception\ValidationException;
 use App\Domain\Model\Speciality;
-use ReflectionClass;
 
 /**
  * ============================================================================
@@ -76,8 +75,7 @@ readonly class CreatePractitionerDTO
             throw new ValidationException($errors, 'Les données du praticien sont invalides.');
         }
 
-        $reflector = new ReflectionClass(self::class);
-        return $reflector->newInstance(
+        return new self(
             $firstName,
             $lastName,
             $email,

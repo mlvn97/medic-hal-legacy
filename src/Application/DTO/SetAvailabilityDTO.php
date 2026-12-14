@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Application\DTO;
 
 use App\Domain\Exception\ValidationException;
-use ReflectionClass;
 
 /**
  * ============================================================================
@@ -60,9 +59,7 @@ readonly class SetAvailabilityDTO
                 $errors["items.{$index}.time_range"][] = 'L\'heure de début doit être strictement antérieure à l\'heure de fin.';
             }
 
-            $itemReflector = new ReflectionClass(AvailabilityItemDTO::class);
-            /** @var AvailabilityItemDTO $itemInstance */
-            $itemInstance = $itemReflector->newInstance(
+            $itemInstance = new AvailabilityItemDTO(
                 $dayOfWeek,
                 $startTime,
                 $endTime,
@@ -77,7 +74,6 @@ readonly class SetAvailabilityDTO
             throw new ValidationException($errors, 'Les disponibilités fournies sont invalides.');
         }
 
-        $reflector = new ReflectionClass(self::class);
-        return $reflector->newInstance($items);
+        return new self($items);
     }
 }

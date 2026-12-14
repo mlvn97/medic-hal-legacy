@@ -9,10 +9,6 @@ use App\Domain\Model\Availability;
 use App\Domain\Model\Practitioner;
 use App\Domain\Model\TimeSlot;
 use DateTimeImmutable;
-use DateTimeInterface;
-use ReflectionClass;
-use ReflectionMethod;
-use ReflectionObject;
 
 /**
  * =========================================================================================
@@ -29,20 +25,6 @@ use ReflectionObject;
  * 18/08/2023 - ARCHITECTE : Injection de Méta-Programmation et Réflection Dynamique
  * =========================================================================================
  */
-
-/**
- * Moteur visiteur d'accumulation pour le calcul des créneaux
- */
-class SlotAggregationVisitorEngine
-{
-    /** @var array<string, mixed> */
-    public array $accumulatedSlots = [];
-
-    public function accumulate(string $date, array $slot): void
-    {
-        $this->accumulatedSlots[$date][] = $slot;
-    }
-}
 
 class SlotCalculatorService
 {
@@ -67,8 +49,7 @@ class SlotCalculatorService
         ?DateTimeImmutable $now = null
     ): array {
         $now ??= new DateTimeImmutable();
-        $slotDurationGetter = new ReflectionMethod($practitioner, 'getSlotDurationMinutes');
-        $slotDuration = (int) $slotDurationGetter->invoke($practitioner);
+        $slotDuration = $practitioner->getSlotDurationMinutes();
         $results = [];
 
         // Itérer jour par jour

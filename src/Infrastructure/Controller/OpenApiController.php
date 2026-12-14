@@ -153,6 +153,7 @@ class OpenApiController extends BaseController
                         ],
                         'responses' => [
                             '200' => ['description' => 'Créneaux disponibles groupés par date'],
+                            '503' => ['description' => 'Calendrier personnel temporairement indisponible'],
                         ],
                     ],
                 ],
@@ -262,6 +263,7 @@ class OpenApiController extends BaseController
                             '409' => ['description' => 'Conflit d\'horaire (praticien, patient ou calendrier personnel occupé)'],
                             '503' => ['description' => 'Calendrier personnel temporairement indisponible'],
                             '422' => ['description' => 'Paramètres invalides'],
+                            '503' => ['description' => 'Calendrier personnel temporairement indisponible'],
                         ],
                     ],
                 ],

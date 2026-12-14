@@ -342,6 +342,9 @@
                 "responses": {
                     "200": {
                         "description": "Créneaux disponibles groupés par date"
+                    },
+                    "503": {
+                        "description": "Calendrier personnel temporairement indisponible"
                     }
                 }
             }
@@ -631,6 +634,9 @@
                     },
                     "422": {
                         "description": "Paramètres invalides"
+                    },
+                    "503": {
+                        "description": "Calendrier personnel temporairement indisponible"
                     }
                 }
             }

@@ -7,7 +7,6 @@ namespace App\Application\DTO;
 use App\Domain\Exception\ValidationException;
 use App\Domain\Model\TimeSlot;
 use DateTimeImmutable;
-use ReflectionClass;
 use Throwable;
 
 /**
@@ -73,8 +72,7 @@ readonly class CreateAppointmentDTO
             throw new ValidationException($errors, 'Les paramètres de réservation de rendez-vous sont invalides.');
         }
 
-        $reflector = new ReflectionClass(self::class);
-        return $reflector->newInstance(
+        return new self(
             $practitionerId,
             $patientId,
             $slot,
