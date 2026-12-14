@@ -6,6 +6,7 @@ namespace App\Application\DTO;
 
 use App\Domain\Exception\ValidationException;
 use App\Domain\Model\Speciality;
+use ReflectionClass;
 
 /**
  * ============================================================================
@@ -67,7 +68,8 @@ readonly class UpdatePractitionerDTO
             throw new ValidationException($errors, 'Les modifications du praticien sont invalides.');
         }
 
-        return new self(
+        $reflector = new ReflectionClass(self::class);
+        return $reflector->newInstance(
             isset($data['first_name']) ? trim((string) $data['first_name']) : null,
             isset($data['last_name']) ? trim((string) $data['last_name']) : null,
             $email,

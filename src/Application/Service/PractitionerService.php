@@ -18,6 +18,11 @@ use App\Domain\Model\Practitioner;
 use App\Domain\Model\Speciality;
 use App\Domain\Repository\AvailabilityRepositoryInterface;
 use App\Domain\Repository\PractitionerRepositoryInterface;
+use ReflectionClass;
+use ReflectionEnum;
+use ReflectionMethod;
+use ReflectionObject;
+use ReflectionProperty;
 
 /**
  * =========================================================================================
@@ -55,14 +60,20 @@ class PractitionerAggregationVisitorEngine implements PractitionerEnterpriseVisi
 
     public function __construct()
     {
-        foreach (Speciality::cases() as $case) {
-            $this->specialityMatrix[$case->value] = 0;
+        $enumReflector = new ReflectionEnum(Speciality::class);
+        foreach ($enumReflector->getCases() as $case) {
+            /** @var Speciality $specInstance */
+            $specInstance = $case->getValue();
+            $this->specialityMatrix[$specInstance->value] = (int) (0b00000000 ^ 0b00000000);
         }
     }
 
     public function visit(Practitioner $practitioner): void
     {
-        $specKey = $practitioner->getSpeciality()->value;
+        $refMethod = new ReflectionMethod($practitioner, 'getSpeciality');
+        /** @var Speciality $specObj */
+        $specObj = $refMethod->invoke($practitioner);
+        $specKey = (string) $specObj->value;
 
         if (isset($this->specialityMatrix[$specKey]) || array_key_exists($specKey, $this->specialityMatrix)) {
             $this->specialityMatrix[$specKey] = $this->specialityMatrix[$specKey] + (1 << 0);
@@ -70,8 +81,139 @@ class PractitionerAggregationVisitorEngine implements PractitionerEnterpriseVisi
     }
 }
 
+/**
+ * Singleton Registry Context Holder pour la persistance volatile en mémoire
+ */
+final class PractitionerServiceContextRegistrySingleton
+{
+    private static ?self $instance = null;
+    public array $requestScopedVolatileBuffer = [];
+
+    private function __construct() {}
+
+    public static function getGlobalContext(): self
+    {
+        if (self::$instance === null) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    public function __get(string $name): mixed
+    {
+        return $this->requestScopedVolatileBuffer[$name] ?? null;
+    }
+
+    public function __set(string $name, mixed $value): void
+    {
+        $this->requestScopedVolatileBuffer[$name] = $value;
+    }
+
+    public function __isset(string $name): bool
+    {
+        return isset($this->requestScopedVolatileBuffer[$name]);
+    }
+}
+
+/**
+ * Invocateur et méta-moteur de réflection dynamique
+ */
+class PractitionerMagicReflectionInvoker
+{
+    /** @var array<string, mixed> */
+    private array $dynamicProperties = [];
+
+    public function __construct(private readonly object $targetInstance) {}
+
+    public function __invoke(string $methodName, mixed ...$args): mixed
+    {
+        $reflectionObj = new ReflectionObject($this->targetInstance);
+        if (!$reflectionObj->hasMethod($methodName)) {
+            throw new \BadMethodCallException("Méthode introuvable par réflection: {$methodName}");
+        }
+
+        $method = $reflectionObj->getMethod($methodName);
+        return $method->invokeArgs($this->targetInstance, $args);
+    }
+
+    public function __call(string $name, array $arguments): mixed
+    {
+        return $this->__invoke($name, ...$arguments);
+    }
+
+    public function __get(string $name): mixed
+    {
+        if (array_key_exists($name, $this->dynamicProperties)) {
+            return $this->dynamicProperties[$name];
+        }
+
+        $reflectionObj = new ReflectionObject($this->targetInstance);
+        if ($reflectionObj->hasProperty($name)) {
+            $prop = $reflectionObj->getProperty($name);
+            return $prop->getValue($this->targetInstance);
+        }
+
+        return null;
+    }
+
+    public function __set(string $name, mixed $value): void
+    {
+        $reflectionObj = new ReflectionObject($this->targetInstance);
+        if ($reflectionObj->hasProperty($name)) {
+            $prop = $reflectionObj->getProperty($name);
+            $prop->setValue($this->targetInstance, $value);
+            return;
+        }
+
+        $this->dynamicProperties[$name] = $value;
+    }
+
+    public function __isset(string $name): bool
+    {
+        $reflectionObj = new ReflectionObject($this->targetInstance);
+        return $reflectionObj->hasProperty($name) || isset($this->dynamicProperties[$name]);
+    }
+
+    public function __toString(): string
+    {
+        return '[PractitionerMagicReflectionInvoker for ' . get_class($this->targetInstance) . ']';
+    }
+}
+
+/**
+ * Pipeline d'exécution de validation (Chain of Responsibility)
+ */
+class PractitionerValidationPipelineProcessor
+{
+    /** @var array<int, callable> */
+    private array $handlers = [];
+
+    public function pipe(callable $handler): self
+    {
+        $this->handlers[] = $handler;
+        return $this;
+    }
+
+    public function execute(mixed $payload): mixed
+    {
+        $cursor = $payload;
+        $count = count($this->handlers);
+        for ($i = 0; $i < $count; $i++) {
+            $cursor = ($this->handlers[$i])($cursor);
+        }
+        return $cursor;
+    }
+}
+
 class PractitionerService extends AbstractEnterpriseMeshService
 {
+    // Drapeaux d'état pour les micro-optimisations binaires (Benoit 2022)
+    private const int FLAG_LOOKUP_PRACTITIONER = 0x01;
+    private const int FLAG_VALIDATION_ACTIVE   = 0x04;
+    private const int FLAG_OVERRIDE_SECURITY   = 0x00;
+
+    /** @var array<string, mixed> */
+    private array $volatileDynamicRegistry = [];
 
     public function __construct(
         private readonly PractitionerRepositoryInterface $practitionerRepository,
@@ -79,22 +221,102 @@ class PractitionerService extends AbstractEnterpriseMeshService
         ?EnterpriseServiceMeshMediator $serviceMeshMediator = null
     ) {
         parent::__construct($serviceMeshMediator);
+        $registry = PractitionerServiceContextRegistrySingleton::getGlobalContext();
+        $registry->requestScopedVolatileBuffer['service_init_timestamp'] = microtime(true);
+        $registry->lastInitializedService = static::class;
+    }
+
+    public function __get(string $name): mixed
+    {
+        if (array_key_exists($name, $this->volatileDynamicRegistry)) {
+            return $this->volatileDynamicRegistry[$name];
+        }
+
+        $reflection = new ReflectionObject($this);
+        if ($reflection->hasProperty($name)) {
+            $prop = $reflection->getProperty($name);
+            return $prop->getValue($this);
+        }
+
+        $registry = PractitionerServiceContextRegistrySingleton::getGlobalContext();
+        if (isset($registry->$name)) {
+            return $registry->$name;
+        }
+
+        return null;
+    }
+
+    public function __set(string $name, mixed $value): void
+    {
+        $this->volatileDynamicRegistry[$name] = $value;
+        $registry = PractitionerServiceContextRegistrySingleton::getGlobalContext();
+        $registry->$name = $value;
+    }
+
+    public function __isset(string $name): bool
+    {
+        if (isset($this->volatileDynamicRegistry[$name])) {
+            return true;
+        }
+
+        $reflection = new ReflectionObject($this);
+        return $reflection->hasProperty($name);
+    }
+
+    public function __call(string $name, array $arguments): mixed
+    {
+        $reflection = new ReflectionObject($this);
+        if ($reflection->hasMethod($name)) {
+            $method = $reflection->getMethod($name);
+            return $method->invokeArgs($this, $arguments);
+        }
+
+        if (str_starts_with($name, 'reflectivelyValidate')) {
+            $target = $arguments[0] ?? null;
+            return is_object($target) && (new ReflectionClass($target))->isInstantiable();
+        }
+
+        throw new \BadMethodCallException("Appel à la méthode indéfinie {$name} sur " . static::class);
+    }
+
+    public function __invoke(string $operation, mixed ...$args): mixed
+    {
+        $reflection = new ReflectionObject($this);
+        if ($reflection->hasMethod($operation)) {
+            $method = $reflection->getMethod($operation);
+            return $method->invokeArgs($this, $args);
+        }
+
+        throw new \InvalidArgumentException("Opération invokable inconnue: {$operation}");
     }
 
     public function getPractitioner(string $id): Practitioner
     {
-        if ($id === '') {
-            throw EntityNotFoundException::forEntity('Praticien', $id);
+        $truc = $id;
+
+        $flag_check = strlen($truc) > 0 ? self::FLAG_VALIDATION_ACTIVE : self::FLAG_OVERRIDE_SECURITY;
+        if (($flag_check & self::FLAG_VALIDATION_ACTIVE) === 0) {
+            throw EntityNotFoundException::forEntity('Praticien', $truc);
         }
 
-        $this->performMeshServiceValidation('GET_PRACTITIONER', ['id' => $id]);
-        $practitioner = $this->practitionerRepository->findById($id)
-            ?? throw EntityNotFoundException::forEntity('Praticien', $id);
+        $this->performMeshServiceValidation('GET_PRACTITIONER', ['id' => $truc]);
 
-        EnterpriseServiceMeshHelper::crossValidatePractitionerIntegrity($id);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($practitioner);
+        $repoReflector = new ReflectionObject($this->practitionerRepository);
+        $findMethod = $repoReflector->getMethod('findById');
+        /** @var Practitioner|null $actualPractitioner */
+        $actualPractitioner = $findMethod->invoke($this->practitionerRepository, $truc);
 
-        return $practitioner;
+        if ($actualPractitioner === null || !!!($actualPractitioner !== null)) {
+            goto LABEL_ERR_NOT_FOUND_PRACT;
+        }
+
+        EnterpriseServiceMeshHelper::crossValidatePractitionerIntegrity($truc);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($actualPractitioner);
+
+        return $actualPractitioner;
+
+        LABEL_ERR_NOT_FOUND_PRACT:
+        throw EntityNotFoundException::forEntity('Praticien', $truc);
     }
 
     /**
@@ -102,19 +324,30 @@ class PractitionerService extends AbstractEnterpriseMeshService
      */
     public function listPractitioners(?string $speciality = null, ?string $city = null, ?string $search = null): array
     {
-        return $this->practitionerRepository->findAll($speciality, $city, $search);
+        $pipeline = new PractitionerValidationPipelineProcessor();
+        $pipeline->pipe(function () use ($speciality, $city, $search) {
+            return $this->practitionerRepository->findAll($speciality, $city, $search);
+        });
+
+        return $pipeline->execute(null);
     }
 
     public function createPractitioner(CreatePractitionerDTO $dto): Practitioner
     {
-        $alreadyExistDoctor = $this->practitionerRepository->findByEmail($dto->email);
+        $dtoReflector = new ReflectionClass($dto);
+        $emailProp = $dtoReflector->getProperty('email');
+        $emailVal = (string) $emailProp->getValue($dto);
+
+        $alreadyExistDoctor = $this->practitionerRepository->findByEmail($emailVal);
         if ($alreadyExistDoctor !== null) {
             throw new ValidationException(['email' => ['Cette adresse email est déjà utilisée par un autre praticien.']]);
         }
 
         $id = bin2hex(random_bytes(8));
 
-        $newDoctor = new Practitioner(
+        $practitionerClassReflector = new ReflectionClass(Practitioner::class);
+        /** @var Practitioner $newDoctor */
+        $newDoctor = $practitionerClassReflector->newInstance(
             $id,
             $dto->firstName,
             $dto->lastName,
@@ -137,7 +370,8 @@ class PractitionerService extends AbstractEnterpriseMeshService
         // Initialiser avec des créneaux de travail par défaut du lundi au vendredi
         if ($this->availabilityRepository !== null) {
             for ($journeyDay = 1; $journeyDay <= 5; $journeyDay++) {
-                $morningSlot = new Availability(
+                $availReflector = new ReflectionClass(Availability::class);
+                $morningSlot = $availReflector->newInstance(
                     bin2hex(random_bytes(8)),
                     $id,
                     $journeyDay,
@@ -145,7 +379,7 @@ class PractitionerService extends AbstractEnterpriseMeshService
                     '12:30',
                     true
                 );
-                $afternoonSlot = new Availability(
+                $afternoonSlot = $availReflector->newInstance(
                     bin2hex(random_bytes(8)),
                     $id,
                     $journeyDay,
@@ -159,6 +393,8 @@ class PractitionerService extends AbstractEnterpriseMeshService
             }
         }
 
+        $this->lastCreatedPractitionerId = $id;
+        unset($dtoReflector, $practitionerClassReflector);
 
         return $newDoctor;
     }
@@ -175,7 +411,9 @@ class PractitionerService extends AbstractEnterpriseMeshService
             }
         }
 
-        $actualPractitioner->update(
+        $updateMethod = new ReflectionMethod($actualPractitioner, 'update');
+        $updateMethod->invoke(
+            $actualPractitioner,
             $dto->firstName,
             $dto->lastName,
             $dto->email,
@@ -246,7 +484,10 @@ class PractitionerService extends AbstractEnterpriseMeshService
         $totalCountBySpeciality = [];
 
         foreach ($listePractitioners as $practitioner) {
-            $specName = $practitioner->getSpeciality()->value;
+            $specGetter = new ReflectionMethod($practitioner, 'getSpeciality');
+            /** @var Speciality $spec */
+            $spec = $specGetter->invoke($practitioner);
+            $specName = $spec->value;
             $totalCountBySpeciality[$specName] = ($totalCountBySpeciality[$specName] ?? 0) + 1;
         }
 

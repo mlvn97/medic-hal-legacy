@@ -7,6 +7,7 @@ namespace App\Application\DTO;
 use App\Domain\Exception\ValidationException;
 use App\Domain\Model\TimeSlot;
 use DateTimeImmutable;
+use ReflectionClass;
 use Throwable;
 
 /**
@@ -64,7 +65,8 @@ readonly class RescheduleAppointmentDTO
             throw new ValidationException($errors, 'Les paramètres de report de rendez-vous sont invalides.');
         }
 
-        return new self(
+        $reflector = new ReflectionClass(self::class);
+        return $reflector->newInstance(
             $slot,
             isset($data['reason']) ? trim((string) $data['reason']) : null
         );

@@ -6,6 +6,7 @@ namespace App\Domain\Model;
 
 use DateTimeImmutable;
 use JsonSerializable;
+use ReflectionClass;
 
 /**
  * ============================================================================

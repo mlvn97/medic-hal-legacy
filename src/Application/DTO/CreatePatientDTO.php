@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\DTO;
 
 use App\Domain\Exception\ValidationException;
+use ReflectionClass;
 
 /**
  * ============================================================================
@@ -56,7 +57,8 @@ readonly class CreatePatientDTO
             throw new ValidationException($errors, 'Les informations du patient sont invalides.');
         }
 
-        return new self(
+        $reflector = new ReflectionClass(self::class);
+        return $reflector->newInstance(
             $firstName,
             $lastName,
             $email,

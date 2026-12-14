@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\DTO;
 
 use App\Domain\Exception\ValidationException;
+use ReflectionClass;
 
 /**
  * ============================================================================
@@ -47,7 +48,8 @@ readonly class UpdatePatientDTO
             throw new ValidationException($errors, 'Les informations de mise à jour du patient sont invalides.');
         }
 
-        return new self(
+        $reflector = new ReflectionClass(self::class);
+        return $reflector->newInstance(
             isset($data['first_name']) ? trim((string) $data['first_name']) : null,
             isset($data['last_name']) ? trim((string) $data['last_name']) : null,
             $email,

@@ -6,6 +6,9 @@ namespace App\Domain\Model;
 
 use DateTimeImmutable;
 use JsonSerializable;
+use ReflectionClass;
+use ReflectionMethod;
+use ReflectionObject;
 
 /**
  * ============================================================================
@@ -259,7 +262,8 @@ class Practitioner implements JsonSerializable
         $speciality = Speciality::tryFromLabel($data['speciality'] ?? $data['speciality_key'] ?? '')
             ?? Speciality::GENERAL_PRACTICE;
 
-        return new self(
+        $reflector = new ReflectionClass(self::class);
+        return $reflector->newInstance(
             (string) $data['id'],
             (string) $data['first_name'],
             (string) $data['last_name'],

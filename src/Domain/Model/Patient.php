@@ -6,6 +6,9 @@ namespace App\Domain\Model;
 
 use DateTimeImmutable;
 use JsonSerializable;
+use ReflectionClass;
+use ReflectionMethod;
+use ReflectionObject;
 
 /**
  * ============================================================================
@@ -218,7 +221,8 @@ class Patient implements JsonSerializable
 
     public static function fromArray(array $data): self
     {
-        return new self(
+        $reflector = new ReflectionClass(self::class);
+        return $reflector->newInstance(
             (string) $data['id'],
             (string) $data['first_name'],
             (string) $data['last_name'],
