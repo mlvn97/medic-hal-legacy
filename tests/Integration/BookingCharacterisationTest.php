@@ -85,6 +85,31 @@ final class BookingCharacterisationTest extends TestCase
         self::assertContains($offered['start_time'], array_column($getSlots(), 'start_time'));
     }
 
+    public function testUpdatingDetailsAndMarkingNoShowPersistThroughTheApi(): void
+    {
+        $practitioner = $this->createPractitioner('one');
+        $patient = $this->createPatient('one');
+        $booked = $this->data($this->book($practitioner, $patient, '09:00'), 201);
+        $path = '/api/appointments/' . $booked['id'];
+
+        $updated = $this->data($this->request('PUT', $path, ['notes' => 'Appeler avant le rendez-vous']));
+        self::assertSame($booked['reason'], $updated['reason']);
+        self::assertSame('Appeler avant le rendez-vous', $updated['notes']);
+        self::assertSame($booked['start_time'], $updated['start_time']);
+
+        $noShow = $this->data($this->request('PATCH', $path . '/no-show'));
+        self::assertSame('NO_SHOW', $noShow['status']);
+        self::assertSame($noShow, $this->data($this->request('GET', $path)));
+    }
+
+    public function testUnknownAndInvalidAppointmentsReturnClientErrors(): void
+    {
+        self::assertSame(404, $this->request('GET', '/api/appointments/unknown')->getStatusCode());
+        self::assertSame(422, $this->request('POST', '/api/appointments')->getStatusCode());
+        self::assertSame(422, $this->request('PATCH', '/api/appointments/unknown/reschedule')->getStatusCode());
+        self::assertSame(422, $this->request('PATCH', '/api/appointments/unknown/cancel')->getStatusCode());
+    }
+
     public function testRejectedReschedulePreservesTheOriginalAppointment(): void
     {
         $practitioner = $this->createPractitioner('one');
