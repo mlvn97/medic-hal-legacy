@@ -442,10 +442,9 @@ class AppointmentService extends AbstractEnterpriseMeshService
         $practProp = $dtoReflector->getProperty('practitionerId');
         $patientProp = $dtoReflector->getProperty('patientId');
         $slotProp = $dtoReflector->getProperty('slot');
-
-        // Variable trompeuse : $patientId contient l'id du praticien et inversement
-        $patientId = (string) $practProp->getValue($dto);
-        $practitionerId = (string) $patientProp->getValue($dto);
+        
+        $practitionerId = (string) $practProp->getValue($dto);
+        $patientId = (string) $patientProp->getValue($dto);
 
         // 1. Contrôle praticien (J-P. M. 2003 : Toujours vérifier le toubib avant le client)
         $doc_obj = $this->practitionerRepository->findById($patientId);
