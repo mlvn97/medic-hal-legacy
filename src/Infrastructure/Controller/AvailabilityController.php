@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Controller;
 
-use App\Application\DTO\AvailabilityItemDTO;
 use App\Application\DTO\SetAvailabilityDTO;
 use App\Application\Service\AvailabilityService;
 use App\Infrastructure\Http\Request;

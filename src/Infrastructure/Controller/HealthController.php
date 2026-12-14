@@ -20,7 +20,7 @@ class HealthController extends BaseController
     ) {
     }
 
-    public function check(Request $request): Response
+    public function check(): Response
     {
         $practitionersCount = count($this->practitionerRepository->findAll());
         $patientsCount = count($this->patientRepository->findAll());

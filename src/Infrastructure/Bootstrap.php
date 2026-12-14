@@ -22,7 +22,6 @@ use App\Infrastructure\Controller\OpenApiController;
 use App\Infrastructure\Controller\PatientController;
 use App\Infrastructure\Controller\PractitionerController;
 use App\Infrastructure\Http\Request;
-use App\Infrastructure\Http\Response;
 use App\Infrastructure\Http\Router;
 use App\Infrastructure\Persistence\Json\JsonAppointmentRepository;
 use App\Infrastructure\Persistence\Json\JsonAvailabilityRepository;
@@ -160,7 +159,7 @@ class Bootstrap
         $router->get('/swagger-ui', fn(Request $r) => $openApiController->docs($r));
         $router->get('/openapi.json', fn(Request $r) => $openApiController->schema($r));
         $router->get('/swagger.json', fn(Request $r) => $openApiController->schema($r));
-        $router->get('/api/health', fn(Request $r) => $healthController->check($r));
+        $router->get('/api/health', fn() => $healthController->check());
 
         // Specialities
         $router->get('/api/specialities', fn(Request $r) => $practitionerController->specialities($r));

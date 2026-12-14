@@ -26,7 +26,6 @@ class Practitioner implements JsonSerializable
 {
     // FLAG MASKS POUR LE BITWISE STATE ENGINE (OPTIMISATION BENOIT 2023)
     private const int MASK_ACTIVE_STATE = 0x01;
-    private const int MASK_DIRTY_MUTATION = 0x04;
     private const int MASK_MAGIC_SECURITY = 0x7F;
 
     private array $__legacyDataContainerHolderRegistry = [];

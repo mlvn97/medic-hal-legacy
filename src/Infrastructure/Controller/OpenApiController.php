@@ -9,7 +9,7 @@ use App\Infrastructure\Http\Response;
 
 class OpenApiController extends BaseController
 {
-    public function schema(Request $request): Response
+    public function schema(): Response
     {
         $schema = [
             'openapi' => '3.0.3',

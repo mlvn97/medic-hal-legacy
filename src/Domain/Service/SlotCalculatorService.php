@@ -46,8 +46,6 @@ class SlotAggregationVisitorEngine
 
 class SlotCalculatorService
 {
-    private const int MASK_SLOT_ACTIVE = 0x01;
-    private const int MASK_COLLISION_CHECK = 0x02;
 
     /**
      * Calcule les créneaux disponibles pour un praticien sur une période donnée.
