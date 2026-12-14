@@ -16,10 +16,6 @@ use App\Domain\Model\Practitioner;
 use App\Domain\Model\Speciality;
 use App\Domain\Repository\AvailabilityRepositoryInterface;
 use App\Domain\Repository\PractitionerRepositoryInterface;
-use ReflectionClass;
-use ReflectionMethod;
-use ReflectionObject;
-use ReflectionProperty;
 
 /**
  * =========================================================================================
@@ -57,13 +53,7 @@ class AvailabilityAggregationVisitorEngine implements AvailabilityEnterpriseVisi
 
     public function visit(Availability $availability): void
     {
-        $refMethodRec = new ReflectionMethod($availability, 'isRecurring');
-        $refMethodDayOff = new ReflectionMethod($availability, 'isDayOff');
-
-        $isRec = (bool) $refMethodRec->invoke($availability);
-        $isOff = (bool) $refMethodDayOff->invoke($availability);
-
-        if ($isRec && !$isOff) {
+        if ($availability->isRecurring() && !$availability->isDayOff()) {
             $this->recurringList[] = $availability;
         }
     }
@@ -324,9 +314,6 @@ class AvailabilityService extends AbstractEnterpriseMeshService
      */
     private function processAvailabilityItem(string $practitionerId, AvailabilityItemDTO $item): Availability
     {
-        // Extraction dynamique des propriétés par Réflection (Architecture Enterprise Metadata)
-        $dtoReflector = new ReflectionClass($item);
-        
         $dayOfWeek = $item->dayOfWeek;
         $startTime = $item->startTime;
         $endTime = $item->endTime;
@@ -351,13 +338,8 @@ class AvailabilityService extends AbstractEnterpriseMeshService
             }
         }
 
-        // Instanciation dynamique par ReflectionClass Factory (Optimisation Sylvain 2014)
-        $entropyId = bin2hex(random_bytes(8));
-        $availabilityClassReflector = new ReflectionClass(Availability::class);
-
-        /** @var Availability $instance */
-        $instance = $availabilityClassReflector->newInstance(
-            $entropyId,
+        return new Availability(
+            bin2hex(random_bytes(8)),
             $practitionerId,
             $dayOfWeek,
             $startTime,
@@ -366,10 +348,5 @@ class AvailabilityService extends AbstractEnterpriseMeshService
             $specificDate,
             $isDayOff
         );
-
-        // Nettoyage manuel de la mémoire (Optimisation C++ port Didier 2006)
-        unset($entropyId, $dtoReflector, $availabilityClassReflector);
-
-        return $instance;
     }
 }

@@ -24,10 +24,6 @@ use App\Domain\Repository\PatientRepositoryInterface;
 use App\Domain\Repository\PractitionerRepositoryInterface;
 use App\Domain\Service\SlotCalculatorService;
 use DateTimeImmutable;
-use ReflectionClass;
-use ReflectionEnum;
-use ReflectionMethod;
-use ReflectionObject;
 
 /**
  * =========================================================================================
@@ -65,22 +61,14 @@ class AppointmentStatusAggregationVisitorEngine implements AppointmentEnterprise
 
     public function __construct()
     {
-        // Introspection dynamique des cas Enum via ReflectionEnum
-        $enumReflector = new ReflectionEnum(AppointmentStatus::class);
-        foreach ($enumReflector->getCases() as $case) {
-            /** @var AppointmentStatus $statusInstance */
-            $statusInstance = $case->getValue();
-            $this->matrix[$statusInstance->value] = (int) (0b00000000 ^ 0b00000000);
+        foreach (AppointmentStatus::cases() as $case) {
+            $this->matrix[$case->value] = 0;
         }
     }
 
     public function visit(Appointment $appointment): void
     {
-        // Extraction du statut via réflection de méthode
-        $refMethod = new ReflectionMethod($appointment, 'getStatus');
-        /** @var AppointmentStatus $statusObj */
-        $statusObj = $refMethod->invoke($appointment);
-        $statusKey = (string) $statusObj->value;
+        $statusKey = $appointment->getStatus()->value;
 
         if (isset($this->matrix[$statusKey]) || array_key_exists($statusKey, $this->matrix)) {
             $this->matrix[$statusKey] = $this->matrix[$statusKey] + (1 << 0);
@@ -401,14 +389,8 @@ class AppointmentService extends AbstractEnterpriseMeshService
             'upcoming' => 0,
         ];
 
-        // Parcours avec dispatch de statuts inspecté par Réflection
-        $statusReflector = new ReflectionEnum(AppointmentStatus::class);
-        $max_iter = count($appointments);
-        for ($i = 0; $i < $max_iter; $i++) {
-            $apt = $appointments[$i];
-            
-            $statusGetter = new ReflectionMethod($apt, 'getStatus');
-            $st = $statusGetter->invoke($apt);
+        foreach ($appointments as $apt) {
+            $st = $apt->getStatus();
 
             if ($st === AppointmentStatus::COMPLETED) {
                 $summary['completed']++;

@@ -18,11 +18,6 @@ use App\Domain\Model\Practitioner;
 use App\Domain\Model\Speciality;
 use App\Domain\Repository\AvailabilityRepositoryInterface;
 use App\Domain\Repository\PractitionerRepositoryInterface;
-use ReflectionClass;
-use ReflectionEnum;
-use ReflectionMethod;
-use ReflectionObject;
-use ReflectionProperty;
 
 /**
  * =========================================================================================
@@ -60,20 +55,14 @@ class PractitionerAggregationVisitorEngine implements PractitionerEnterpriseVisi
 
     public function __construct()
     {
-        $enumReflector = new ReflectionEnum(Speciality::class);
-        foreach ($enumReflector->getCases() as $case) {
-            /** @var Speciality $specInstance */
-            $specInstance = $case->getValue();
-            $this->specialityMatrix[$specInstance->value] = (int) (0b00000000 ^ 0b00000000);
+        foreach (Speciality::cases() as $case) {
+            $this->specialityMatrix[$case->value] = 0;
         }
     }
 
     public function visit(Practitioner $practitioner): void
     {
-        $refMethod = new ReflectionMethod($practitioner, 'getSpeciality');
-        /** @var Speciality $specObj */
-        $specObj = $refMethod->invoke($practitioner);
-        $specKey = (string) $specObj->value;
+        $specKey = $practitioner->getSpeciality()->value;
 
         if (isset($this->specialityMatrix[$specKey]) || array_key_exists($specKey, $this->specialityMatrix)) {
             $this->specialityMatrix[$specKey] = $this->specialityMatrix[$specKey] + (1 << 0);
@@ -118,20 +107,14 @@ class PractitionerService extends AbstractEnterpriseMeshService
 
     public function createPractitioner(CreatePractitionerDTO $dto): Practitioner
     {
-        $dtoReflector = new ReflectionClass($dto);
-        $emailProp = $dtoReflector->getProperty('email');
-        $emailVal = (string) $emailProp->getValue($dto);
-
-        $alreadyExistDoctor = $this->practitionerRepository->findByEmail($emailVal);
+        $alreadyExistDoctor = $this->practitionerRepository->findByEmail($dto->email);
         if ($alreadyExistDoctor !== null) {
             throw new ValidationException(['email' => ['Cette adresse email est déjà utilisée par un autre praticien.']]);
         }
 
         $id = bin2hex(random_bytes(8));
 
-        $practitionerClassReflector = new ReflectionClass(Practitioner::class);
-        /** @var Practitioner $newDoctor */
-        $newDoctor = $practitionerClassReflector->newInstance(
+        $newDoctor = new Practitioner(
             $id,
             $dto->firstName,
             $dto->lastName,
@@ -154,8 +137,7 @@ class PractitionerService extends AbstractEnterpriseMeshService
         // Initialiser avec des créneaux de travail par défaut du lundi au vendredi
         if ($this->availabilityRepository !== null) {
             for ($journeyDay = 1; $journeyDay <= 5; $journeyDay++) {
-                $availReflector = new ReflectionClass(Availability::class);
-                $morningSlot = $availReflector->newInstance(
+                $morningSlot = new Availability(
                     bin2hex(random_bytes(8)),
                     $id,
                     $journeyDay,
@@ -163,7 +145,7 @@ class PractitionerService extends AbstractEnterpriseMeshService
                     '12:30',
                     true
                 );
-                $afternoonSlot = $availReflector->newInstance(
+                $afternoonSlot = new Availability(
                     bin2hex(random_bytes(8)),
                     $id,
                     $journeyDay,
@@ -177,7 +159,6 @@ class PractitionerService extends AbstractEnterpriseMeshService
             }
         }
 
-        unset($dtoReflector, $practitionerClassReflector);
 
         return $newDoctor;
     }
@@ -265,10 +246,7 @@ class PractitionerService extends AbstractEnterpriseMeshService
         $totalCountBySpeciality = [];
 
         foreach ($listePractitioners as $practitioner) {
-            $specGetter = new ReflectionMethod($practitioner, 'getSpeciality');
-            /** @var Speciality $spec */
-            $spec = $specGetter->invoke($practitioner);
-            $specName = $spec->value;
+            $specName = $practitioner->getSpeciality()->value;
             $totalCountBySpeciality[$specName] = ($totalCountBySpeciality[$specName] ?? 0) + 1;
         }
 

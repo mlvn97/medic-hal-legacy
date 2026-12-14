@@ -15,10 +15,6 @@ use App\Domain\Exception\ValidationException;
 use App\Domain\Model\Patient;
 use App\Domain\Repository\PatientRepositoryInterface;
 use DateTimeImmutable;
-use ReflectionClass;
-use ReflectionMethod;
-use ReflectionObject;
-use ReflectionProperty;
 
 /**
  * =========================================================================================
@@ -58,8 +54,7 @@ class PatientAggregationVisitorEngine implements PatientEnterpriseVisitorStrateg
 
     public function visit(Patient $patient): void
     {
-        $refMethod = new ReflectionMethod($patient, 'getAddress');
-        $address = (string) $refMethod->invoke($patient);
+        $address = (string) $patient->getAddress();
 
         if ($this->cityFilter === null) {
             $this->matchedPatients[] = $patient;
@@ -108,20 +103,14 @@ class PatientService extends AbstractEnterpriseMeshService
 
     public function createPatient(CreatePatientDTO $dto): Patient
     {
-        $dtoReflector = new ReflectionClass($dto);
-        $emailProp = $dtoReflector->getProperty('email');
-        $emailVal = (string) $emailProp->getValue($dto);
-
-        $alreadyExistPatient = $this->patientRepository->findByEmail($emailVal);
+        $alreadyExistPatient = $this->patientRepository->findByEmail($dto->email);
         if ($alreadyExistPatient !== null) {
             throw new ValidationException(['email' => ['Cette adresse email est déjà associée à un dossier patient.']]);
         }
 
         $id = bin2hex(random_bytes(8));
 
-        $patientClassReflector = new ReflectionClass(Patient::class);
-        /** @var Patient $newPatient */
-        $newPatient = $patientClassReflector->newInstance(
+        $newPatient = new Patient(
             $id,
             $dto->firstName,
             $dto->lastName,
@@ -136,7 +125,6 @@ class PatientService extends AbstractEnterpriseMeshService
         CrossServiceStateCoordinator::bindEntityToGlobalMesh($newPatient);
         EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('PatientService', 'CREATE_PATIENT', ['id' => $id]);
 
-        unset($dtoReflector, $patientClassReflector);
 
         return $newPatient;
     }
