@@ -151,6 +151,36 @@ final class BookingCharacterisationTest extends TestCase
         self::assertSame(['practitioners' => 0, 'patients' => 0], $health['statistics']);
     }
 
+    public function testPatientAndPractitionerUpdatesPersistWithoutReplacingOtherFields(): void
+    {
+        $patient = $this->createPatient('one');
+        $practitioner = $this->createPractitioner('one');
+        $patientPath = "/api/patients/$patient";
+        $practitionerPath = "/api/practitioners/$practitioner";
+        $updatedPatient = $this->data($this->request('PUT', $patientPath, ['phone' => '0699887766']));
+        $updatedPractitioner = $this->data($this->request('PUT', $practitionerPath, ['city' => 'Lyon']));
+
+        self::assertSame('0699887766', $updatedPatient['phone']);
+        self::assertSame('patient-one@example.test', $updatedPatient['email']);
+        self::assertSame('Lyon', $updatedPractitioner['city']);
+        self::assertSame('practitioner-one@example.test', $updatedPractitioner['email']);
+        self::assertSame($updatedPatient, $this->data($this->request('GET', $patientPath)));
+        self::assertSame($updatedPractitioner, $this->data($this->request('GET', $practitionerPath)));
+    }
+
+    public function testDeletingAvailabilityRemovesItFromThePractitionerSchedule(): void
+    {
+        $practitioner = $this->createPractitioner('one');
+        $path = "/api/practitioners/$practitioner/availabilities";
+        $availability = $this->data($this->request('GET', $path))[0];
+        $deletePath = '/api/availabilities/' . $availability['id'];
+
+        self::assertSame(204, $this->request('DELETE', $deletePath)->getStatusCode());
+        self::assertSame(404, $this->request('DELETE', $deletePath)->getStatusCode());
+        self::assertNotContains($availability['id'], array_column($this->data($this->request('GET', $path)), 'id'));
+        self::assertSame(404, $this->request('GET', '/api/practitioners/unknown/availabilities')->getStatusCode());
+    }
+
     private function createPractitioner(string $suffix): string
     {
         return $this->data($this->request('POST', '/api/practitioners', [
