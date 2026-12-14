@@ -64,6 +64,10 @@ final class PersonalCalendarApiTest extends TestCase
         self::assertNotContains($this->slot('09:00')['start_time'], $starts);
         self::assertContains($this->slot('09:30')['start_time'], $starts);
         self::assertSame(409, $this->book($practitioner, $patient, '09:00')->getStatusCode());
+        self::assertSame([], array_column(
+            $this->data($this->request('GET', "/api/patients/$patient/appointments")),
+            'id'
+        ));
         $booked = $this->data($this->book($practitioner, $patient, '09:30'), 201);
         $path = '/api/appointments/' . $booked['id'];
         self::assertSame(409, $this->request('PATCH', $path . '/reschedule', $this->slot('09:00'))->getStatusCode());
@@ -99,6 +103,10 @@ final class PersonalCalendarApiTest extends TestCase
         self::assertSame(503, $this->book($practitioner, $patient, '09:30')->getStatusCode());
         $path = '/api/appointments/' . $original['id'];
         self::assertSame(503, $this->request('PATCH', $path . '/reschedule', $this->slot('09:30'))->getStatusCode());
+        self::assertSame([$original['id']], array_column(
+            $this->data($this->request('GET', "/api/patients/$patient/appointments")),
+            'id'
+        ));
         self::assertSame($original, $this->data($this->request('GET', $path)));
     }
 
