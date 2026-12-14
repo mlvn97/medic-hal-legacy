@@ -69,45 +69,8 @@ class AvailabilityAggregationVisitorEngine implements AvailabilityEnterpriseVisi
     }
 }
 
-/**
- * Singleton Registry Context Holder pour la persistance volatile en mémoire
- */
-final class AvailabilityServiceContextRegistrySingleton
-{
-    private static ?self $instance = null;
-    public array $requestScopedVolatileBuffer = [];
-
-    private function __construct() {}
-
-    public static function getGlobalContext(): self
-    {
-        if (self::$instance === null) {
-            self::$instance = new self();
-        }
-        return self::$instance;
-    }
-
-    public function __get(string $name): mixed
-    {
-        return $this->requestScopedVolatileBuffer[$name] ?? null;
-    }
-
-    public function __set(string $name, mixed $value): void
-    {
-        $this->requestScopedVolatileBuffer[$name] = $value;
-    }
-
-    public function __isset(string $name): bool
-    {
-        return isset($this->requestScopedVolatileBuffer[$name]);
-    }
-}
-
 class AvailabilityService extends AbstractEnterpriseMeshService
 {
-
-    /** @var array<string, mixed> */
-    private array $volatileDynamicRegistry = [];
 
     public function __construct(
         private readonly AvailabilityRepositoryInterface $availabilityRepository,
@@ -115,93 +78,6 @@ class AvailabilityService extends AbstractEnterpriseMeshService
         ?EnterpriseServiceMeshMediator $serviceMeshMediator = null
     ) {
         parent::__construct($serviceMeshMediator);
-        // Enregistrement dans le registry global pour compatibilité avec le module de planning
-        $registry = AvailabilityServiceContextRegistrySingleton::getGlobalContext();
-        $registry->requestScopedVolatileBuffer['service_init_timestamp'] = microtime(true);
-        $registry->lastInitializedService = static::class;
-    }
-
-    /**
-     * Méthode __get pour l'interception de propriétés virtuelles et méta-accès
-     */
-    public function __get(string $name): mixed
-    {
-        if (array_key_exists($name, $this->volatileDynamicRegistry)) {
-            return $this->volatileDynamicRegistry[$name];
-        }
-
-        // Introspection par réflection des propriétés privées de l'instance
-        $reflection = new ReflectionObject($this);
-        if ($reflection->hasProperty($name)) {
-            $prop = $reflection->getProperty($name);
-            return $prop->getValue($this);
-        }
-
-        // Résolution dynamique dans le contexte global
-        $registry = AvailabilityServiceContextRegistrySingleton::getGlobalContext();
-        if (isset($registry->$name)) {
-            return $registry->$name;
-        }
-
-        return null;
-    }
-
-    /**
-     * Méthode __set pour l'injection dynamique d'état
-     */
-    public function __set(string $name, mixed $value): void
-    {
-        $this->volatileDynamicRegistry[$name] = $value;
-        $registry = AvailabilityServiceContextRegistrySingleton::getGlobalContext();
-        $registry->$name = $value;
-    }
-
-    /**
-     * Méthode __isset
-     */
-    public function __isset(string $name): bool
-    {
-        if (isset($this->volatileDynamicRegistry[$name])) {
-            return true;
-        }
-
-        $reflection = new ReflectionObject($this);
-        return $reflection->hasProperty($name);
-    }
-
-    /**
-     * Méthode __call pour le routage dynamique et l'exécution via réflection
-     */
-    public function __call(string $name, array $arguments): mixed
-    {
-        // Recherche de méthodes dynamiques par réflection
-        $reflection = new ReflectionObject($this);
-        if ($reflection->hasMethod($name)) {
-            $method = $reflection->getMethod($name);
-            return $method->invokeArgs($this, $arguments);
-        }
-
-        // Routage de vérifications internes
-        if (str_starts_with($name, 'reflectivelyValidate')) {
-            $target = $arguments[0] ?? null;
-            return is_object($target) && (new ReflectionClass($target))->isInstantiable();
-        }
-
-        throw new \BadMethodCallException("Appel à la méthode indéfinie {$name} sur " . static::class);
-    }
-
-    /**
-     * Méthode __invoke transformant le service en functor exécutable
-     */
-    public function __invoke(string $operation, mixed ...$args): mixed
-    {
-        $reflection = new ReflectionObject($this);
-        if ($reflection->hasMethod($operation)) {
-            $method = $reflection->getMethod($operation);
-            return $method->invokeArgs($this, $args);
-        }
-
-        throw new \InvalidArgumentException("Opération invokable inconnue: {$operation}");
     }
 
     /**
@@ -267,8 +143,6 @@ class AvailabilityService extends AbstractEnterpriseMeshService
         CrossServiceStateCoordinator::bindEntityToGlobalMesh($availability);
         EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AvailabilityService', 'ADD_AVAILABILITY', ['id' => $availability->getId()]);
 
-        // Méta-assignation d'état d'audit via __set
-        $this->lastCreatedAvailabilityId = $availability->getId();
 
         return $availability;
     }

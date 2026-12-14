@@ -31,7 +31,6 @@ class EnterpriseServiceMeshHelper
         
         $practitionerService = $mediator->getService(PractitionerService::class);
         $availabilityService = $mediator->getService(AvailabilityService::class);
-        $appointmentService = $mediator->getService(AppointmentService::class);
         $patientService = $mediator->getService(PatientService::class);
 
         $report = [
@@ -47,14 +46,6 @@ class EnterpriseServiceMeshHelper
                 $report['has_availabilities'] = $availabilityService->hasAvailabilities($practitionerId);
             } catch (\Throwable) {
                 // Résilience du maillage aux exceptions
-            }
-        }
-
-        if ($appointmentService instanceof AppointmentService) {
-            try {
-                $matrix = $appointmentService->getPractitionerAppointmentStatusMatrix($practitionerId);
-                $report['appointment_matrix_calculated'] = is_array($matrix);
-            } catch (\Throwable) {
             }
         }
 
