@@ -87,6 +87,33 @@ final class BookingApiTest extends TestCase
         $this->data($this->book($otherPractitioner, $patient, '09:00'), 201);
     }
 
+    public function testAvailableSlotsExcludeBusyPersonalCalendarSlots(): void
+    {
+        $practitioner = $this->createPractitioner('one');
+        $path = "/api/practitioners/$practitioner/slots";
+        $request = fn() => $this->requestWithQuery($path, ['date' => $this->date]);
+        $availableSlots = $this->data($request())['slots'][$this->date];
+        self::assertNotEmpty($availableSlots);
+
+        $blockedSlot = $availableSlots[0];
+        $utc = new \DateTimeZone('UTC');
+        $start = (new DateTimeImmutable($blockedSlot['start_time']))->setTimezone($utc);
+        $end = (new DateTimeImmutable($blockedSlot['end_time']))->setTimezone($utc);
+
+        $this->configureCalendar($practitioner, [
+            'BEGIN:VEVENT',
+            'UID:busy-slot@example.test',
+            'DTSTAMP:20260101T000000Z',
+            'DTSTART:' . $start->format('Ymd\THis\Z'),
+            'DTEND:' . $end->format('Ymd\THis\Z'),
+            'END:VEVENT',
+        ]);
+
+        $remainingSlots = $this->data($request())['slots'][$this->date];
+        self::assertCount(count($availableSlots) - 1, $remainingSlots);
+        self::assertNotContains($blockedSlot['start_time'], array_column($remainingSlots, 'start_time'));
+    }
+
     public function testInvalidCalendarPreventsBookingAndReschedule(): void
     {
         $practitioner = $this->createPractitioner('one');
@@ -96,6 +123,10 @@ final class BookingApiTest extends TestCase
         file_put_contents($this->calendarFile, 'Invalid calendar');
 
         self::assertSame(503, $this->book($practitioner, $patient, '09:30')->getStatusCode());
+        self::assertSame(503, $this->requestWithQuery(
+            "/api/practitioners/$practitioner/slots",
+            ['date' => $this->date]
+        )->getStatusCode());
         $path = '/api/appointments/' . $original['id'];
         self::assertSame(503, $this->request('PATCH', $path . '/reschedule', $this->slot('09:30'))->getStatusCode());
         self::assertSame([$original['id']], array_column(
@@ -236,6 +267,11 @@ final class BookingApiTest extends TestCase
     private function request(string $method, string $path, array $body = []): Response
     {
         return $this->router->dispatch(new Request($method, $path, bodyParams: $body));
+    }
+
+    private function requestWithQuery(string $path, array $query): Response
+    {
+        return $this->router->dispatch(new Request('GET', $path, queryParams: $query));
     }
 
     private function data(Response $response, int $status = 200): array

@@ -401,7 +401,7 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
         // Délégation au calculateur via Bridge Pattern & Reflection
         $calculateMethod = $calculatorReflector->getMethod('calculateAvailableSlots');
-        return $calculateMethod->invoke(
+        $slotsByDate = $calculateMethod->invoke(
             $this->slotCalculatorService,
             $practitioner,
             $availabilities,
@@ -410,6 +410,36 @@ class AppointmentService extends AbstractEnterpriseMeshService
             $endDate,
             $now
         );
+
+        if ($this->personalCalendar === null) {
+            return $slotsByDate;
+        }
+
+        $timeSlots = [];
+        $slotLocations = [];
+        foreach ($slotsByDate as $date => $daySlots) {
+            foreach ($daySlots as $index => $slot) {
+                $timeSlots[] = new TimeSlot(
+                    new DateTimeImmutable($slot['start_time']),
+                    new DateTimeImmutable($slot['end_time'])
+                );
+                $slotLocations[] = [$date, $index];
+            }
+        }
+
+        foreach ($this->personalCalendar->areBusy($pat, $timeSlots) as $index => $isBusy) {
+            if ($isBusy) {
+                [$date, $slotIndex] = $slotLocations[$index];
+                unset($slotsByDate[$date][$slotIndex]);
+            }
+        }
+
+        foreach ($slotsByDate as &$daySlots) {
+            $daySlots = array_values($daySlots);
+        }
+        unset($daySlots);
+
+        return $slotsByDate;
     }
 
     public function bookAppointment(CreateAppointmentDTO $dto, ?DateTimeImmutable $now = null): Appointment
