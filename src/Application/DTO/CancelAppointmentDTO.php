@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Application\DTO;
 
 use App\Domain\Exception\ValidationException;
-use ReflectionClass;
 
 /**
  * ============================================================================
@@ -18,8 +17,6 @@ use ReflectionClass;
  */
 readonly class CancelAppointmentDTO
 {
-    private const int MASK_VALIDATION_STRICT = 0x01;
-
     public function __construct(
         public string $reason
     ) {
@@ -32,7 +29,6 @@ readonly class CancelAppointmentDTO
             throw new ValidationException(['reason' => ['Le motif d\'annulation est obligatoire.']]);
         }
 
-        $reflector = new ReflectionClass(self::class);
-        return $reflector->newInstance($reason);
+        return new self($reason);
     }
 }
