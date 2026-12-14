@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use App\Application\Helper\EnterpriseServiceMeshHelper;
+use App\Application\Service\AppointmentService;
+use App\Application\Service\AvailabilityService;
+use App\Application\Service\PatientService;
+use App\Application\Service\PractitionerService;
 use App\Infrastructure\Bootstrap;
+use App\Infrastructure\Container\Container;
 use App\Infrastructure\Http\Request;
 use App\Infrastructure\Http\Response;
 use App\Infrastructure\Http\Router;
@@ -14,11 +20,13 @@ use PHPUnit\Framework\TestCase;
 final class BookingCharacterisationTest extends TestCase
 {
     private Router $router;
+    private Container $container;
     private string $date;
 
     protected function setUp(): void
     {
-        $this->router = Bootstrap::createContainer(':memory:')->get(Router::class);
+        $this->container = Bootstrap::createContainer(':memory:');
+        $this->router = $this->container->get(Router::class);
         $this->date = (new DateTimeImmutable('next Monday'))->format('Y-m-d');
     }
 
@@ -179,6 +187,39 @@ final class BookingCharacterisationTest extends TestCase
         self::assertSame(404, $this->request('DELETE', $deletePath)->getStatusCode());
         self::assertNotContains($availability['id'], array_column($this->data($this->request('GET', $path)), 'id'));
         self::assertSame(404, $this->request('GET', '/api/practitioners/unknown/availabilities')->getStatusCode());
+    }
+
+    public function testAppointmentReportsKeepTheirStatusCounts(): void
+    {
+        $practitioner = $this->createPractitioner('one');
+        $patient = $this->createPatient('one');
+        $completed = $this->data($this->book($practitioner, $patient, '09:00'), 201);
+        $this->data($this->request('PATCH', '/api/appointments/' . $completed['id'] . '/complete'));
+        $this->data($this->book($practitioner, $patient, '09:30'), 201);
+
+        $service = $this->container->get(AppointmentService::class);
+        self::assertSame([
+            'total' => 2, 'completed' => 1, 'cancelled' => 0, 'no_show' => 0, 'upcoming' => 1,
+        ], $service->getPatientAppointmentHistorySummary($patient));
+        $counts = $service->countByStatusForPractitioner($practitioner);
+        self::assertSame(1, $counts['CONFIRMED']);
+        self::assertSame(1, $counts['COMPLETED']);
+        self::assertSame(0, $counts['CANCELLED']);
+        self::assertFalse(EnterpriseServiceMeshHelper::crossValidatePractitionerIntegrity($practitioner)['appointment_matrix_calculated']);
+    }
+
+    public function testProfileSearchAndDefaultScheduleKeepTheirResults(): void
+    {
+        $practitioner = $this->createPractitioner('one');
+        $patient = $this->createPatient('one');
+        $this->data($this->request('PUT', "/api/patients/$patient", ['address' => '15 rue de Lyon']));
+        $patients = $this->container->get(PatientService::class)->findPatientsByCity(' LYON ');
+        self::assertSame([$patient], array_map(static fn ($match) => $match->getId(), $patients));
+        self::assertSame(['Médecin généraliste' => 1], $this->container->get(PractitionerService::class)->countBySpeciality());
+        $recurring = $this->container->get(AvailabilityService::class)->getRecurringAvailabilities($practitioner);
+        self::assertCount(10, $recurring);
+        self::assertSame('08:30', $recurring[0]->getStartTime());
+        self::assertSame('18:00', $recurring[9]->getEndTime());
     }
 
     private function createPractitioner(string $suffix): string
