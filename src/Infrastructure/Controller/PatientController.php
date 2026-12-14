@@ -71,7 +71,7 @@ class PatientController extends BaseController
 
         $from = is_string($fromRaw) && $fromRaw !== '' ? (new DateTimeImmutable($fromRaw))->setTime(0, 0, 0) : null;
         $to = is_string($toRaw) && $toRaw !== '' ? (new DateTimeImmutable($toRaw))->setTime(23, 59, 59) : null;
-        $status = is_string($statusRaw) ? AppointmentStatus::tryFrom($statusRaw) : null;
+        $status = is_string($statusRaw) && $statusRaw !== '' ? AppointmentStatus::tryFrom($statusRaw) : null;
 
         $appointments = $this->appointmentService->getPatientAppointments($id, $from, $to, $status);
 
