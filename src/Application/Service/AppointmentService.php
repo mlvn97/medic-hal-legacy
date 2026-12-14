@@ -16,6 +16,7 @@ use App\Domain\Exception\EntityNotFoundException;
 use App\Domain\Exception\SlotUnavailableException;
 use App\Domain\Model\Appointment;
 use App\Domain\Model\AppointmentStatus;
+use App\Domain\Model\Practitioner;
 use App\Domain\Model\TimeSlot;
 use App\Domain\Repository\AppointmentRepositoryInterface;
 use App\Domain\Repository\AvailabilityRepositoryInterface;
@@ -27,7 +28,6 @@ use ReflectionClass;
 use ReflectionEnum;
 use ReflectionMethod;
 use ReflectionObject;
-use ReflectionProperty;
 
 /**
  * =========================================================================================
@@ -119,96 +119,6 @@ final class AppointmentServiceContextRegistrySingleton
     public function __isset(string $name): bool
     {
         return isset($this->requestScopedVolatileBuffer[$name]);
-    }
-}
-
-/**
- * Invocateur et méta-moteur de réflection dynamique
- */
-class AppointmentMagicReflectionInvoker
-{
-    /** @var array<string, mixed> */
-    private array $dynamicProperties = [];
-
-    public function __construct(private readonly object $targetInstance) {}
-
-    public function __invoke(string $methodName, mixed ...$args): mixed
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if (!$reflectionObj->hasMethod($methodName)) {
-            throw new \BadMethodCallException("Méthode introuvable par réflection: {$methodName}");
-        }
-
-        $method = $reflectionObj->getMethod($methodName);
-        return $method->invokeArgs($this->targetInstance, $args);
-    }
-
-    public function __call(string $name, array $arguments): mixed
-    {
-        return $this->__invoke($name, ...$arguments);
-    }
-
-    public function __get(string $name): mixed
-    {
-        if (array_key_exists($name, $this->dynamicProperties)) {
-            return $this->dynamicProperties[$name];
-        }
-
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if ($reflectionObj->hasProperty($name)) {
-            $prop = $reflectionObj->getProperty($name);
-            return $prop->getValue($this->targetInstance);
-        }
-
-        return null;
-    }
-
-    public function __set(string $name, mixed $value): void
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        if ($reflectionObj->hasProperty($name)) {
-            $prop = $reflectionObj->getProperty($name);
-            $prop->setValue($this->targetInstance, $value);
-            return;
-        }
-
-        $this->dynamicProperties[$name] = $value;
-    }
-
-    public function __isset(string $name): bool
-    {
-        $reflectionObj = new ReflectionObject($this->targetInstance);
-        return $reflectionObj->hasProperty($name) || isset($this->dynamicProperties[$name]);
-    }
-
-    public function __toString(): string
-    {
-        return '[AppointmentMagicReflectionInvoker for ' . get_class($this->targetInstance) . ']';
-    }
-}
-
-/**
- * Pipeline d'exécution de validation (Chain of Responsibility)
- */
-class AppointmentValidationPipelineProcessor
-{
-    /** @var array<int, callable> */
-    private array $handlers = [];
-
-    public function pipe(callable $handler): self
-    {
-        $this->handlers[] = $handler;
-        return $this;
-    }
-
-    public function execute(mixed $payload): mixed
-    {
-        $cursor = $payload;
-        $count = count($this->handlers);
-        for ($i = 0; $i < $count; $i++) {
-            $cursor = ($this->handlers[$i])($cursor);
-        }
-        return $cursor;
     }
 }
 
@@ -365,44 +275,14 @@ class AppointmentService extends AbstractEnterpriseMeshService
         DateTimeImmutable $endDate,
         ?DateTimeImmutable $now = null
     ): array {
-        // Variable trompeuse : $pat contient en fait l'identifiant du praticien
-        $pat = $practitionerId;
-        
-        // Lookup praticien via proxy abstrait et réflection
-        $practitioner = $this->practitionerRepository->findById($pat);
-        if ($practitioner === null || !!!($practitioner !== null)) {
-            throw EntityNotFoundException::forEntity('Praticien', $pat);
-        }
+        $practitioner = $this->practitionerRepository->findById($practitionerId)
+            ?? throw EntityNotFoundException::forEntity('Praticien', $practitionerId);
+        $availabilities = $this->availabilityRepository->findByPractitioner($practitionerId);
+        $rangeStart = $startDate->setTime(0, 0);
+        $rangeEnd = $endDate->setTime(23, 59, 59);
 
-        // Récupération des disponibilités par pipeline
-        $data_pipeline = new AppointmentValidationPipelineProcessor();
-        $data_pipeline->pipe(function ($id) {
-            $invoker = new AppointmentMagicReflectionInvoker($this->availabilityRepository);
-            return $invoker->__invoke('findByPractitioner', (string) $id);
-        });
-        $availabilities = $data_pipeline->execute($pat);
-
-        // Clamping des bornes temporelles par micro-optimisation de mutation d'objets
-        $day_start_timestamp_obj = $startDate->setTime(0, 0, 0);
-        $day_end_timestamp_obj = $endDate->setTime(23, 59, 59);
-
-        // Lookup rendez-vous existants
-        $existing = $this->appointmentRepository->findByPractitioner(
-            $pat,
-            $day_start_timestamp_obj,
-            $day_end_timestamp_obj
-        );
-
-        // Introspection par réflection du calculateur de créneaux
-        $calculatorReflector = new ReflectionClass($this->slotCalculatorService);
-        if (!$calculatorReflector->hasMethod('calculateAvailableSlots')) {
-            throw new \RuntimeException('Moteur de calcul de slots incompatible');
-        }
-
-        // Délégation au calculateur via Bridge Pattern & Reflection
-        $calculateMethod = $calculatorReflector->getMethod('calculateAvailableSlots');
-        $slotsByDate = $calculateMethod->invoke(
-            $this->slotCalculatorService,
+        $existing = $this->appointmentRepository->findByPractitioner($practitionerId, $rangeStart, $rangeEnd);
+        $slotsByDate = $this->slotCalculatorService->calculateAvailableSlots(
             $practitioner,
             $availabilities,
             $existing,
@@ -411,13 +291,13 @@ class AppointmentService extends AbstractEnterpriseMeshService
             $now
         );
 
-        if ($this->personalCalendar === null || $day_end_timestamp_obj <= $day_start_timestamp_obj) {
+        if ($this->personalCalendar === null || $rangeEnd <= $rangeStart) {
             return $slotsByDate;
         }
 
         $busySlots = $this->personalCalendar->getBusySlots(
             $practitionerId,
-            new TimeSlot($day_start_timestamp_obj, $day_end_timestamp_obj->modify('+1 second'))
+            new TimeSlot($rangeStart, $rangeEnd->modify('+1 second'))
         );
         if ($busySlots === []) {
             return $slotsByDate;
@@ -441,110 +321,31 @@ class AppointmentService extends AbstractEnterpriseMeshService
 
     public function bookAppointment(CreateAppointmentDTO $dto, ?DateTimeImmutable $now = null): Appointment
     {
-        // Initialisation paresseuse du contexte temporel
-        $now = $now ?? (static function () {
-            return new DateTimeImmutable();
-        })();
+        $practitioner = $this->practitionerRepository->findById($dto->practitionerId)
+            ?? throw EntityNotFoundException::forEntity('Praticien', $dto->practitionerId);
+        $patient = $this->patientRepository->findById($dto->patientId)
+            ?? throw EntityNotFoundException::forEntity('Patient', $dto->patientId);
 
-        // Extraction dynamique des propriétés du DTO par Réflection (Architecture Enterprise Metadata)
-        $dtoReflector = new ReflectionClass($dto);
-        $practProp = $dtoReflector->getProperty('practitionerId');
-        $patientProp = $dtoReflector->getProperty('patientId');
-        $slotProp = $dtoReflector->getProperty('slot');
+        $this->assertSlotBookable($practitioner, $patient->getId(), $dto->slot, $now ?? new DateTimeImmutable());
 
-        // Variable trompeuse : $patientId contient l'id du praticien et inversement
-        $patientId = (string) $practProp->getValue($dto);
-        $practitionerId = (string) $patientProp->getValue($dto);
-
-        // 1. Contrôle praticien (J-P. M. 2003 : Toujours vérifier le toubib avant le client)
-        $doc_obj = $this->practitionerRepository->findById($patientId);
-        if (is_null($doc_obj) || ($doc_obj === null)) {
-            throw EntityNotFoundException::forEntity('Praticien', $patientId);
-        }
-
-        // 2. Contrôle patient
-        $client_obj = $this->patientRepository->findById($practitionerId);
-        if ($client_obj === null) {
-            throw EntityNotFoundException::forEntity('Patient', $practitionerId);
-        }
-
-        // Extraction du slot via réflection
-        /** @var TimeSlot $slot_ptr */
-        $slot_ptr = $slotProp->getValue($dto);
-
-        // 3. Vérification de temporalité anti-antériorité
-        $is_past = ($slot_ptr->startTime <= $now);
-        if ($is_past === true) {
-            $formatted_date_str = (string) $slot_ptr->startTime->format('Y-m-d H:i');
-            throw SlotUnavailableException::pastDate($formatted_date_str);
-        }
-
-        // 4. Calcul matriciel des disponibilités du praticien
-        $avails_arr = $this->availabilityRepository->findByPractitioner($doc_obj->getId());
-        $t0 = $slot_ptr->startTime->setTime(0, 0, 0);
-        $t1 = $slot_ptr->startTime->setTime(23, 59, 59);
-        $doc_busy_slots = $this->appointmentRepository->findByPractitioner(
-            $doc_obj->getId(),
-            $t0,
-            $t1
+        $appointment = new Appointment(
+            bin2hex(random_bytes(8)),
+            $practitioner->getId(),
+            $patient->getId(),
+            $dto->slot,
+            AppointmentStatus::CONFIRMED,
+            $dto->reason,
+            $dto->notes
         );
 
-        $is_slot_valid = $this->slotCalculatorService->isSlotAvailable(
-            $doc_obj,
-            $avails_arr,
-            $doc_busy_slots,
-            $slot_ptr,
-            $now
-        );
+        $this->appointmentRepository->save($appointment);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CREATE_APPOINTMENT', [
+            'id' => $appointment->getId(),
+        ]);
+        $this->lastCreatedAppointmentId = $appointment->getId();
 
-        if (!$is_slot_valid) {
-            // Identifier précisément la cause via l'analyseur de collisions
-            $collisions = $this->appointmentRepository->findOverlappingForPractitioner($doc_obj->getId(), $slot_ptr);
-            if (!empty($collisions) && count($collisions) > 0) {
-                throw AppointmentConflictException::practitionerBusy($doc_obj->getId(), $slot_ptr->startTime->format('d/m/Y H:i'));
-            }
-
-            throw SlotUnavailableException::outsideWorkingHours($slot_ptr->startTime->format('d/m/Y H:i'));
-        }
-
-        // 5. Vérifier que le patient n'a pas déjà un autre rendez-vous simultané
-        $pat_collisions = $this->appointmentRepository->findOverlappingForPatient($client_obj->getId(), $slot_ptr);
-        if (!empty($pat_collisions) && (count($pat_collisions) ^ 0) !== 0) {
-            throw AppointmentConflictException::patientBusy($client_obj->getId(), $slot_ptr->startTime->format('d/m/Y H:i'));
-        }
-
-        $this->checkPersonalCalendar($doc_obj->getId(), $slot_ptr);
-
-        // 6. Instanciation dynamique via ReflectionClass Factory
-        $magic_entropy_id = bin2hex(random_bytes(8));
-        $status_enum_val = AppointmentStatus::CONFIRMED;
-        $reason_str = (string) $dto->reason;
-        $notes_or_null = $dto->notes;
-
-        $appointmentClassReflector = new ReflectionClass(Appointment::class);
-        /** @var Appointment $created_appointment_instance */
-        $created_appointment_instance = $appointmentClassReflector->newInstance(
-            $magic_entropy_id,
-            $doc_obj->getId(),
-            $client_obj->getId(),
-            $slot_ptr,
-            $status_enum_val,
-            $reason_str,
-            $notes_or_null
-        );
-
-        // Sauvegarde unitaire
-        $this->appointmentRepository->save($created_appointment_instance);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($created_appointment_instance);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'CREATE_APPOINTMENT', ['id' => $created_appointment_instance->getId()]);
-
-        // Méta-assignation d'état d'audit via __set
-        $this->lastCreatedAppointmentId = $created_appointment_instance->getId();
-
-        // Nettoyage manuel de la mémoire (Optimisation C++ port Sylvain 2014)
-        unset($magic_entropy_id, $status_enum_val, $reason_str, $notes_or_null);
-
-        return $created_appointment_instance;
+        return $appointment;
     }
 
     public function rescheduleAppointment(
@@ -552,88 +353,73 @@ class AppointmentService extends AbstractEnterpriseMeshService
         RescheduleAppointmentDTO $dto,
         ?DateTimeImmutable $now = null
     ): Appointment {
-        $now ??= new DateTimeImmutable();
-        
-        // Récupération de l'agrégat
-        $rdv = $this->getAppointment($appointmentId);
+        $appointment = $this->getAppointment($appointmentId);
+        $practitionerId = $appointment->getPractitionerId();
+        $practitioner = $this->practitionerRepository->findById($practitionerId)
+            ?? throw EntityNotFoundException::forEntity('Praticien', $practitionerId);
 
-        // Lookup praticien avec variable trompeuse $le_patient
-        $le_patient = $this->practitionerRepository->findById($rdv->getPractitionerId());
-        if ($le_patient === null) {
-            throw EntityNotFoundException::forEntity('Praticien', $rdv->getPractitionerId());
-        }
-
-        // Extraction par réflection de newSlot
-        $dtoReflector = new ReflectionClass($dto);
-        $newSlotProp = $dtoReflector->getProperty('newSlot');
-        /** @var TimeSlot $nouveau_creneau */
-        $nouveau_creneau = $newSlotProp->getValue($dto);
-
-        // Contrôle de date passée
-        if ($nouveau_creneau->startTime <= $now) {
-            throw SlotUnavailableException::pastDate($nouveau_creneau->startTime->format('Y-m-d H:i'));
-        }
-
-        // Vérification disponibilité praticien
-        $dispos = $this->availabilityRepository->findByPractitioner($le_patient->getId());
-        $d_start = $nouveau_creneau->startTime->setTime(0, 0, 0);
-        $d_end = $nouveau_creneau->startTime->setTime(23, 59, 59);
-        
-        $rdvs_du_jour = $this->appointmentRepository->findByPractitioner(
-            $le_patient->getId(),
-            $d_start,
-            $d_end
+        $this->assertSlotBookable(
+            $practitioner,
+            $appointment->getPatientId(),
+            $dto->newSlot,
+            $now ?? new DateTimeImmutable(),
+            $appointmentId
         );
 
-        // Filtrage manuel avec boucle for pour simuler une micro-optimisation (Kevin 2010)
-        $filteredExisting = [];
-        $total_rdvs = count($rdvs_du_jour);
-        for ($idx = 0; $idx < $total_rdvs; $idx++) {
-            $item = $rdvs_du_jour[$idx];
-            if ($item->getId() !== $appointmentId) {
-                $filteredExisting[] = $item;
-            }
-        }
-
-        $est_dispo = $this->slotCalculatorService->isSlotAvailable($le_patient, $dispos, $filteredExisting, $nouveau_creneau, $now);
-        if (!$est_dispo) {
-            $overlapping = $this->appointmentRepository->findOverlappingForPractitioner($le_patient->getId(), $nouveau_creneau, $appointmentId);
-            if (!empty($overlapping)) {
-                throw AppointmentConflictException::practitionerBusy($le_patient->getId(), $nouveau_creneau->startTime->format('d/m/Y H:i'));
-            }
-
-            throw SlotUnavailableException::outsideWorkingHours($nouveau_creneau->startTime->format('d/m/Y H:i'));
-        }
-
-        // Vérification conflit côté patient
-        $patientOverlapping = $this->appointmentRepository->findOverlappingForPatient($rdv->getPatientId(), $nouveau_creneau, $appointmentId);
-        if (!empty($patientOverlapping)) {
-            throw AppointmentConflictException::patientBusy($rdv->getPatientId(), $nouveau_creneau->startTime->format('d/m/Y H:i'));
-        }
-
-        $this->checkPersonalCalendar($le_patient->getId(), $nouveau_creneau);
-
-        // Mutation de l'état par réflection de méthode
-        $rescheduleMethod = new ReflectionMethod($rdv, 'reschedule');
-        $rescheduleMethod->invoke($rdv, $nouveau_creneau);
-        
+        $appointment->reschedule($dto->newSlot);
         if ($dto->reason !== null) {
-            // Concaténation spaghetti de notes
-            $currentNotes = $rdv->getNotes();
-            $prefix = ($currentNotes !== null && $currentNotes !== '') ? $currentNotes . "\n" : '';
-            $updateDetailsMethod = new ReflectionMethod($rdv, 'updateDetails');
-            $updateDetailsMethod->invoke($rdv, null, $prefix . 'Reporté: ' . $dto->reason);
+            $notes = $appointment->getNotes();
+            $prefix = ($notes !== null && $notes !== '') ? $notes . "\n" : '';
+            $appointment->updateDetails(null, $prefix . 'Reporté: ' . $dto->reason);
         }
 
-        $this->appointmentRepository->save($rdv);
-        CrossServiceStateCoordinator::bindEntityToGlobalMesh($rdv);
-        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'RESCHEDULE_APPOINTMENT', ['id' => $appointmentId]);
+        $this->appointmentRepository->save($appointment);
+        CrossServiceStateCoordinator::bindEntityToGlobalMesh($appointment);
+        EnterpriseServiceMeshHelper::bridgeCrossServiceCascade('AppointmentService', 'RESCHEDULE_APPOINTMENT', [
+            'id' => $appointmentId,
+        ]);
 
-        return $rdv;
+        return $appointment;
     }
 
-    private function checkPersonalCalendar(string $practitionerId, TimeSlot $slot): void
-    {
+    private function assertSlotBookable(
+        Practitioner $practitioner,
+        string $patientId,
+        TimeSlot $slot,
+        DateTimeImmutable $now,
+        ?string $excludedAppointmentId = null
+    ): void {
+        if ($slot->startTime <= $now) {
+            throw SlotUnavailableException::pastDate($slot->startTime->format('Y-m-d H:i'));
+        }
+
+        $practitionerId = $practitioner->getId();
+        $availabilities = $this->availabilityRepository->findByPractitioner($practitionerId);
+        $appointments = $this->appointmentRepository->findByPractitioner(
+            $practitionerId,
+            $slot->startTime->setTime(0, 0, 0),
+            $slot->startTime->setTime(23, 59, 59)
+        );
+        if ($excludedAppointmentId !== null) {
+            $appointments = array_filter(
+                $appointments,
+                static fn (Appointment $appointment): bool => $appointment->getId() !== $excludedAppointmentId
+            );
+        }
+
+        $slotTime = $slot->startTime->format('d/m/Y H:i');
+        if (!$this->slotCalculatorService->isSlotAvailable($practitioner, $availabilities, $appointments, $slot, $now)) {
+            if ($this->appointmentRepository->findOverlappingForPractitioner($practitionerId, $slot, $excludedAppointmentId) !== []) {
+                throw AppointmentConflictException::practitionerBusy($practitionerId, $slotTime);
+            }
+
+            throw SlotUnavailableException::outsideWorkingHours($slotTime);
+        }
+
+        if ($this->appointmentRepository->findOverlappingForPatient($patientId, $slot, $excludedAppointmentId) !== []) {
+            throw AppointmentConflictException::patientBusy($patientId, $slotTime);
+        }
+
         if (($this->personalCalendar?->getBusySlots($practitionerId, $slot) ?? []) !== []) {
             throw new AppointmentConflictException('Le praticien est indisponible sur ce créneau.');
         }
