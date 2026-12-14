@@ -98,7 +98,7 @@ Le projet applique les principes de la **Clean Architecture** / **Architecture H
 
 ### 2. Installation des dépendances et de l'autoloader
 
-Pour la première installation, déplacer l'ancien dossier `vendor/` hors du projet afin que Composer reconstruise les dépendances à partir de `composer.lock`.
+Composer reconstruit le dossier `vendor/` à partir de `composer.lock`. Sur une copie ancienne qui possède encore le dossier incomplet livré avec le dépôt, déplacer ce dossier avant l'installation.
 
 ```bash
 composer install
